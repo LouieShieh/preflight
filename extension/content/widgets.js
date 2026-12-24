@@ -1,6 +1,7 @@
 // Puts an answer into a control the way a person would, then checks that the page took it.
 
-import { closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible, all } from './dom.js';
+import { all, closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible } from './dom.js';
+import { press } from './guard.js';
 import { pick, pickSimilar, real } from './options.js';
 import { current, isOn } from './scan.js';
 import { plain } from './text.js';
@@ -17,21 +18,9 @@ function setValue(element, value) {
 
 const fire = (element, type, Kind = Event, extra = {}) => element.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, composed: true, ...extra }));
 
-export function press(element) {
-  element.scrollIntoView({ block: 'center', behavior: 'instant' });
-  const box = element.getBoundingClientRect();
-  const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, button: 0, view: window };
-  fire(element, 'pointerdown', PointerEvent, { ...at, buttons: 1, pointerType: 'mouse', isPrimary: true });
-  fire(element, 'mousedown', MouseEvent, { ...at, buttons: 1 });
-  element.focus?.({ preventScroll: true });
-  fire(element, 'pointerup', PointerEvent, { ...at, pointerType: 'mouse', isPrimary: true });
-  fire(element, 'mouseup', MouseEvent, at);
-  element.click();
-}
-
-/** Only Escape and the arrows are ever sent. Enter could submit the form. */
+/** Enter could submit the form, so it is only sent to Workday's search boxes, which search on nothing else. */
 function key(element, name) {
-  if (!['Escape', 'ArrowDown'].includes(name)) throw new Error(`refusing to press ${name}`);
+  if (name === 'Enter' && element.getAttribute('data-automation-id') !== 'searchBox') return;
   for (const type of ['keydown', 'keyup']) fire(element, type, KeyboardEvent, { key: name, code: name });
 }
 
@@ -66,6 +55,7 @@ async function fillText(field, value) {
   const { element } = field;
   let text = String(value);
   if (field.maxLength && text.length > field.maxLength) throw new FillError(`The answer has ${text.length} characters and the field allows ${field.maxLength}.`);
+  if (element.type === 'month') text = text.slice(0, 7);
   if (element.type === 'number') text = text.replace(/[^\d.-]/g, '');
   type(element, text);
   leave(element);
@@ -148,11 +138,13 @@ function openTarget({ element }) {
 
 async function open(field) {
   const before = new Set(all(OPTION).filter(visible));
+  const list = () => { const now = shown(field, before); return now.length ? now : null; };
   press(openTarget(field));
-  let options = await until(() => { const now = shown(field, before); return now.length ? now : null; }, 700);
-  if (!options && field.element.nodeName === 'INPUT') {
+  if (field.searchable) return { before, options: list() ?? [] };   // known to answer only to typing, so don't wait
+  let options = await until(list, 700);
+  if (!options && field.element.nodeName === 'INPUT' && field.element.getAttribute('data-automation-id') !== 'searchBox') {
     key(field.element, 'ArrowDown');
-    options = await until(() => { const now = shown(field, before); return now.length ? now : null; }, 500);
+    options = await until(list, 500);
   }
   return { before, options: options ?? [] };
 }
@@ -184,6 +176,15 @@ async function results(field, before, old) {
   return shown(field, before);
 }
 
+/** Fill in as many of the wanted entries as the list knows. */
+async function fillSeveral(field, wanted) {
+  let done = 0;
+  for (const text of wanted) {
+    try { await fillCombobox(field, { choose: options => pick(options, text), search: [text] }); done++; } catch (error) { if (!(error instanceof FillError)) throw error; }
+  }
+  if (!done) throw new FillError('The list knows none of them.');
+}
+
 /** choose(texts) returns the text of the option to click, or null. */
 async function fillCombobox(field, { choose, search = [] }) {
   const { element } = field;
@@ -194,6 +195,7 @@ async function fillCombobox(field, { choose, search = [] }) {
     for (const text of search) {
       const old = texts(shown(field, before)).join('\n');
       type(element, text);
+      key(element, 'Enter');
       options = await results(field, before, old);
       choice = options.length ? choose(texts(options)) : null;
       if (choice) break;
@@ -253,7 +255,7 @@ export async function fill(field, value) {
   if (kind === 'checkboxes' && element.nodeName === 'SELECT') return fillMultiple(field, value.choices);
   if (['radio', 'checkboxes', 'buttons'].includes(kind)) return fillChoices(field, value.choices);
   if (kind === 'select') return fillSelect(field, value.choices[0]);
-  if (kind === 'combobox') return fillCombobox(field, value);
+  if (kind === 'combobox') return value.choices ? fillSeveral(field, value.choices) : fillCombobox(field, value);
   return fillText(field, value.text);
 }
 
