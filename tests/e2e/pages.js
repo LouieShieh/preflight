@@ -22,6 +22,13 @@ export const routes = {
   '/two': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('phone', 'Phone')}<p>Step 2 of 2</p><button>Continue</button></form>`),
   '/thanks': () => wrap('Done', '<h1>Thank you for applying!</h1>'),
   '/vague': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('name', 'Full name')}${input('email', 'Email')}<button>Continue</button></form>`),
+  // An account is offered, but not needed. Next sits in a footer inside the form, and the posting mentions verification.
+  '/doors': () => wrap('Intern at Acme', `<main id="box"><h1>Intern</h1><p>Offers depend on verification of your identity; we may send a verification email.</p><button onclick="doors()">Apply</button></main><script>
+    const doors = () => { box.innerHTML = '<h1>Apply</h1><button>Create an account</button><button onclick="guest()">Apply without an Account</button>'; };
+    const guest = () => { box.innerHTML = '<h1>Apply</h1><p>Step 1 of 2</p><form onsubmit="event.preventDefault(); last()">${input('email', 'Email')}<label><i role="checkbox" tabindex="0">&#9633;</i> <input type="checkbox" id="news"> Send me the newsletter</label><footer><button>Next</button></footer></form>'; };
+    const last = () => { box.innerHTML = '<h1>Apply</h1><p>Step 2 of 2</p><form>${input('name', 'Full name')}<button>Submit</button></form>'; };</script>`),
+  // The button that opens the form is already called Submit Application
+  '/cover': () => wrap('Intern at Acme', `<h1>Intern</h1><p>Sort parcels.</p><div id="box"><button onclick="window.pressed = 1; box.innerHTML = document.getElementById('form').innerHTML">Submit Application</button></div><template id="form"><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit Application</button></form></template>`),
   '/account': () => wrap('Careers', account),
   '/wall': () => wrap('Just a moment...', '<p>Verifying you are human. This may take a few seconds.</p>'),
 };

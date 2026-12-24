@@ -73,7 +73,8 @@ export class Engine {
   }
 
   signature(fields) {
-    return [location.pathname, this.stepName(), pageKind(fields), ...fields.map(field => field.key)].join('\n');
+    const kind = pageKind(fields), opener = kind === 'job' ? applyButton() : null;   // after Apply may come Apply without an account
+    return [location.pathname, this.stepName(), kind, opener ? buttonText(opener) : '', ...fields.map(field => field.key)].join('\n');
   }
 
   stepName() {
@@ -373,6 +374,7 @@ export class Engine {
     if (open.length) return this.say('needs_you', `${count} you. ${next?.final === false ? `Then press ${next.text}.` : ''}`.trim(), { open: open.map(({ item }) => item.id) });
     if (!next && !scan().length) return this.say('needs_you', 'The form is gone from this page. Reload it, and Preflight fills it in again.');
     if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
+    if (next.final && !this.items.size) return this.say('needs_you', `I see no questions here. If ${next.text} opens the form, press it, and Preflight fills it in.`, { opening: true });
     if (next.final) {
       await this.call('application.record', { job: this.brief(), state: 'ready' });
       next.button.scrollIntoView({ block: 'center' });

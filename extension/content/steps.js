@@ -6,7 +6,7 @@ import { plain } from './text.js';
 
 const NEXT = /^(next|next (step|page|section)|save and next|next: .+)$/;
 // These words can also send the application, so they count only when the page shows that more steps follow
-const MAYBE_NEXT = /^(continue|save and continue|save continue|proceed|continue to .{2,40}|next .{2,40}|review|review (my |your )?application|save and review)$/;
+const MAYBE_NEXT = /^(continue|save and continue|save continue|proceed|continue to .{2,40}|next (?!.*\b(jobs?|openings?|positions?|results?)\b).{2,40}|review|review (my |your )?application|save and review)$/;
 const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|taleo|oraclecloud|smartrecruiters|avature|ultipro|dayforcehcm)\.(com|net|eu)$/;
 const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], [role="button"]';
 const DONE = /thank(s| you)( so much| very much)? for (applying|submitting|your (job )?(application|submission|interest))|application (has been |was |is )?(successfully )?(submitted|received|sent|complete)\b|(received|submitted) your application|successfully applied|already applied (for|to) this/i;
@@ -41,7 +41,8 @@ export function nextButton(host = location.hostname) {
   const where = progress();
   const last = !!where && ((where.total > 1 && where.index === where.total) || /^(review|submit|summary|confirm)/i.test(where.name));
   const footer = byId('pageFooterNextButton') ?? byId('bottom-navigation-next-button');
-  const buttons = footer ? [footer] : clickable().filter(button => !closest(button, 'header, nav, footer, [role="navigation"]') || isFinal(button));
+  const outside = button => { const bar = closest(button, 'header, nav, footer, [role="navigation"]'); return bar && !closest(bar, 'form, main, [role="dialog"]'); };
+  const buttons = footer ? [footer] : clickable().filter(button => !outside(button) || isFinal(button));
   const describe = (button, sure) => ({ button, text: buttonText(button), final: isFinal(button) || last, sure });
   const next = buttons.find(button => NEXT.test(plain(buttonText(button))));
   if (next) return describe(next, true);
@@ -51,12 +52,12 @@ export function nextButton(host = location.hostname) {
   return final ? describe(final, true) : null;
 }
 
-/** On a job page without a form: the button that opens it. "Apply Manually" wins over importing from somewhere. */
+/** On a job page without a form: the button that opens it. "Apply Manually" wins over importing from somewhere, no account over an account. */
 export function applyButton() {
   const manual = byId('applyManually');
   if (manual) return manual;
-  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job)?$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
-  return buttons.find(button => /manually/i.test(buttonText(button))) ?? buttons[0] ?? null;
+  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job| without an account| as (a )?guest)?$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
+  return buttons.find(button => /manually|without an account|guest/i.test(buttonText(button))) ?? buttons[0] ?? null;
 }
 
 export function botCheck() {
@@ -72,7 +73,7 @@ export function pageKind(fields) {
     return passwords > 1 || (create && !clickable().some(button => button.nodeName !== 'A' && /^(sign|log) ?in$/.test(plain(buttonText(button))))) ? 'signup' : 'signin';
   }
   if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
-  if (fields.length <= 6 && VERIFY.test(text) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
+  if (fields.length <= 6 && VERIFY.test(text) && (fields.length || !applyButton()) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
   if (fields.length <= 1 && DONE.test(text) && !applyButton()) return 'done';
   if (byId('applyManually')) return 'job';
   if (fields.length > 1) return 'form';

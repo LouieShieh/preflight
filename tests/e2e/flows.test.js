@@ -70,6 +70,23 @@ describe('getting around', () => {
     assert.match((await world.rest(page)).message, /"Continue" might already send the application/);
   });
 
+  test('applies without an account where that is offered', async () => {
+    const page = await world.open(world.url('jobs.dayforcehcm.com', '/doors'));
+    await world.start(page);
+    const run = await world.rest(page, ['ready']);
+    assert.deepEqual(['Email', 'Full name'].map(name => label(run, name).value), ['ada@example.edu', 'Ada Lovelace']);
+    assert.equal(run.items.filter(item => /newsletter/.test(item.label)).length, 1, 'the drawn checkbox and the real one are one question');
+  });
+
+  test('does not press a Submit button to open a form, nor call an empty page ready', async () => {
+    const page = await world.open(world.url('acme.teamtailor.com', '/cover'));
+    await world.start(page);
+    assert.match((await world.rest(page)).message, /If Submit Application opens the form, press it/);
+    assert.equal(await page.evaluate('window.pressed ?? 0'), 0);
+    await page.click('#box button');
+    assert.equal(label(await world.rest(page, ['ready']), 'Full name').value, 'Ada Lovelace');
+  });
+
   test('stops at a wall that checks for humans', async () => {
     const page = await world.open(world.url('jobs.acme.com', '/wall'));
     await world.start(page);
