@@ -23,6 +23,7 @@ export class Engine {
   /** call(method, params) asks the helper; report(patch) shows progress. saved: what an earlier page of this run left behind. */
   constructor({ call, report, saved }) {
     Object.assign(this, { call, report, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
+    this.tries = saved.tries ?? {};   // sign-ins and sign-ups of this run
     this.touched = touched;
     this.lists = new Map();
     this.stopped = false;
@@ -60,7 +61,7 @@ export class Engine {
   stop() { this.stopped = true; }
 
   /** Look at the page again although nothing changed: the user pressed Continue. */
-  continue() { this.nudge = true; }
+  continue() { this.nudge = true; this.tries = {}; }
 
   say(phase, message, more = {}) {
     if (this.phase === 'submitting' && !['done', 'submitting'].includes(phase)) return;
@@ -125,7 +126,7 @@ export class Engine {
     this.job = await readJob(this.job);
     if (kind === 'job') return this.openForm();
     if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
-    if (this.account?.created) { await this.call('account.confirm').catch(() => {}); this.account = null; }
+    if (this.tries.signIn || this.tries.signUp) { await this.call('account.confirm').catch(() => {}); this.tries = {}; this.report({ tries: {} }); }
     await this.fillPage();
     if (!this.stopped) await this.advance();
   }

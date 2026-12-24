@@ -21,6 +21,22 @@ export const routes = {
   '/two': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('phone', 'Phone')}<p>Step 2 of 2</p><button>Continue</button></form>`),
   '/thanks': () => wrap('Done', '<h1>Thank you for applying!</h1>'),
   '/vague': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('name', 'Full name')}${input('email', 'Email')}<button>Continue</button></form>`),
+  '/account': () => wrap('Careers', account),
   '/wall': () => wrap('Just a moment...', '<p>Verifying you are human. This may take a few seconds.</p>'),
 };
+/** A site with accounts. /account?verify wants the e-mail address confirmed before the first sign-in. */
+const account = `<div id="box"></div><script>
+const users = JSON.parse(localStorage.users ?? '{}'), mode = new URLSearchParams(location.search).get('mode') ?? 'in', verify = location.search.includes('verify');
+const go = (mode, error = '') => { sessionStorage.error = error; location.search = '?mode=' + mode + (verify ? '&verify' : ''); };
+const fields = '<p><label for="email">Email address</label><input id="email" type="email"></p><p><label for="password">Password</label><input id="password" type="password"></p>';
+const error = '<p role="alert">' + (sessionStorage.error ?? '') + '</p>'; sessionStorage.error = '';
+const pages = {
+  in: () => { box.innerHTML = '<h1>Sign in</h1>' + error + '<form>' + fields + '<button>Sign In</button></form><a href="#" id="other">Create account</a>'; other.onclick = () => go('up');
+    document.forms[0].onsubmit = e => { e.preventDefault(); localStorage.attempts = +(localStorage.attempts ?? 0) + 1; users[email.value] === password.value ? go('form') : go('in', 'Wrong email address or password.'); }; },
+  up: () => { box.innerHTML = '<h1>Create your account</h1>' + error + '<form>' + fields + '<p><label for="again">Verify password</label><input id="again" type="password"></p><button>Create account</button></form><a href="#" id="other">Sign in</a>'; other.onclick = () => go('in');
+    document.forms[0].onsubmit = e => { e.preventDefault(); if (users[email.value]) return go('up', 'An account with this email already exists.'); users[email.value] = password.value; localStorage.users = JSON.stringify(users); go(verify ? 'mail' : 'form'); }; },
+  mail: () => { box.innerHTML = '<h1>Verify your email</h1><p>We sent you a verification code. Enter it to continue.</p><p><label for="code">Code</label><input id="code"></p><button id="ok">Confirm</button>'; ok.onclick = () => go('in'); },
+  form: () => { box.innerHTML = '<h1>Apply</h1><form><p><label for="name">Full name *</label><input id="name" required></p><p><label for="phone">Phone *</label><input id="phone" required></p><button>Submit application</button></form>'; },
+}; pages[mode]();
+</script>`;
 export const label = (run, text) => run.items.find(item => item.label === text);

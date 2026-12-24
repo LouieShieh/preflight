@@ -48,7 +48,7 @@ async function resume(tabId) {
   const best = await bestFrame(tabId);
   if (!best || best.running) return;
   await change(tabId, run => run && { ...run, frameId: best.frameId });
-  await ask(tabId, best.frameId, 'start', { saved: { job: run.job, items: run.items, phase: run.phase } });
+  await ask(tabId, best.frameId, 'start', { saved: { job: run.job, items: run.items, phase: run.phase, tries: run.tries } });
 }
 
 const timers = new Map();
