@@ -1,0 +1,180 @@
+// Decides what a form field is asking for, from its label. Pure functions, no DOM.
+//
+// RULES is an ordered list: the first rule that fits wins, so narrow rules come before broad ones. A rule names a key
+// ("name.first", "auth.sponsorship") and answer.js knows how to answer each key. A field without a rule is an open
+// question: it goes to the saved answers, then to Claude, then to the user. A wrong rule is worse than no rule, so
+// anything that needs reading comprehension ("are you enrolled in one of the following programs...") has none.
+
+import { plain } from './text.js';
+
+const SHORT = 70;   // labels longer than this are questions, not names of fields
+const CHOICE = ['select', 'combobox', 'radio', 'checkboxes', 'buttons', 'checkbox'];
+const TEXT = ['text', 'textarea'];
+const DATES = /\b(january|february|march|april|october|november|december|winter|spring|fall|autumn|co-?op|year-round|part[- ]time)\b/;
+
+const rule = (key, yes, { not, short, kinds, noDates } = {}) => ({ key, yes, not, short, kinds, noDates });
+
+export const RULES = [
+  // --- Documents ----------------------------------------------------------------------------------------------------
+  rule('docs.cover_letter', /cover ?letter|letter of (interest|motivation)|motivation(al)? letter/, { kinds: ['file'] }),
+  rule('docs.transcript', /transcript/, { kinds: ['file'] }),
+  rule('docs.resume', /resume|résumé|\bcv\b|curriculum/, { kinds: ['file'] }),
+  rule('docs.cover_letter_text', /^(enter |paste |type )?(your )?cover ?letter|letter of (interest|motivation)/, { kinds: ['textarea'] }),
+  rule('docs.resume_text', /^(paste |enter )?(your )?(resume|résumé|cv)( ?\/ ?cv)?( text)?$/, { kinds: ['textarea'] }),
+
+  // --- Follow-ups to the question above, which only make sense together with it ---------------------------------------
+  rule('follow_up', /^\(?(if|for) (yes|no|so|not|other|others|applicable|you (answered|selected|chose|responded|said|checked|heard|learned|were referred|are a relative)|answered|selected|the above|any|referred|your \w+ is not listed|["'(])|^if .{0,40}\b(other|yes|no)\b.{0,20}(,|please|:|above|to )|^please (specify|explain|elaborate|provide (additional|more|any additional) (detail|context|information))|answer(ed)? above|previous question|^other,? please|^details?$|in more details?$|\(for source\)$|\(if different\b/, { kinds: TEXT }),
+
+  // --- Agreements and signatures ---------------------------------------------------------------------------------------
+  rule('consent.sms', /\bsms\b|(text messag\w*|\btexts\b).*(consent|agree|receiv|opt|recruit|interview|update)|(consent|agree|receiv|opt)\w*.*text messag/, { not: /verification code/ }),
+  rule('consent.pool', /talent (community|network|pool)|(future|other|similar) (opportunit|opening|role|position|job)\w*.*(consider|contact|notif|keep|email|interest)|(consider|contact|notif|keep)\w*.*(future|other|similar) (opportunit|opening|role|position|job)|job alerts?|marketing (email|communication)/, { kinds: CHOICE, not: /salary|location|office/ }),
+  rule('consent.sign', /\b(e-?|electronic )?signature\b|\bsign (here|below)\b|(type|print|enter) your (full )?(legal )?name (to|as|below|if)|by typing my name/),
+  rule('consent.agree', /^i (have )?(read|reviewed|understand|agree|certif|acknowledge|consent|attest|confirm|declare|hereby|authorize)|do you (agree|attest|consent|acknowledge)|by (checking|clicking|submitting|signing|ticking)|privacy\b|terms (and|&|of) (conditions|use|service)|acknowledg|applicant (statement|certification)|gdpr|data (processing|protection|retention)|personal data|certification statement|arbitration|non-?disclosure|code of conduct|\bi understand that\b|false statement|strict(est)? confiden/),
+
+  // --- Work authorization. The order matters: "authorized to work ... without sponsorship" is about sponsorship. --------
+  rule('auth.us_person', /\bu\.?s\.? person\b|\bnon-u\.?s\.? person|export (control|administration|regulation|compliance|licen)|technology export|\bitar\b|protected individual|citizen\b.*(permanent resident|asylee|refugee)/, { not: /sponsor|authori[sz]ed to work|will you be able to/ }),
+  rule('auth.sanctions', /\bcuba\b|north korea|\bsyria\b|sanctioned (countr|part)/),
+  rule('auth.no_sponsorship', /(authori[sz]ed|eligible|ability|able|right|permitted|legally)\b.*\bwithout\b.*(sponsor|restriction|visa)|authori[sz]ed.*(on an? (unrestricted|ongoing|indefinite|permanent) basis|indefinitely|permanently|now and in the future)|unrestricted\b.*(work|authori[sz]ation|right)|will not (need|require).*sponsor/, { not: /unable to provide|relocation assistance/ }),
+  rule('auth.any_employer', /(authori[sz]ed|eligible|right|permitted)\b.*\bwork\b.*\b(any|all)\b.*\bemployers?\b/),
+  rule('auth.cpt', /\b(require|need)\b.*\b(cpt|opt)\b.*(school|arrangement)|(plan|plans|intend)\b.*\b(cpt|opt)\b|curricular practical|academic opt|\bopt\b.*(eligible|extension)|(eligible|period).*optional practical/),
+  rule('auth.sponsorship', /(require|need)\w*\b.*\b(sponsor|visa|h-?1-?b|work permit|immigration (support|assistance))|sponsor\w*\b.*\b(require|need)|(future|visa|immigration) sponsorship/, { kinds: CHOICE, not: /unable to provide|context|without|accommodat/ }),
+  rule('auth.sponsorship_text', /(require|need)\w*\b.*\b(sponsor|visa\b|h-?1-?b)/, { kinds: TEXT, not: /context|type of|expir/ }),
+  rule('auth.clearance', /security clearance|(active|current|hold|have|obtain).*\bclearance\b|clearance (level|status)|^clearance/),
+  rule('auth.us_citizen', /(are you|is) a ?n?\s?(u\.?s\.?|united states|american) citizen/, { not: /residing|or\b/ }),
+  rule('auth.dual', /(dual|other|previous\w*|former\w*).*(nationalit|citizenship)/),
+  rule('auth.status', /(visa|immigration|work authori[sz]ation|work permit|employment authori[sz]ation|authori[sz]ation|right to work|citizenship) (status|type|category)|(nature|basis) of your right|(type|kind) of (visa|work permit)|select one of the following.*work authori[sz]ation|which .*(describes?|applies).*(work authori|right to work|visa|immigration)/),
+  rule('auth.citizenship', /^(country of )?(citizenship|nationality)$|(what|which|country).*(citizenship|nationality|citizen of)/),
+  rule('auth.authorized', /(legal(ly)?|lawful(ly)?|authori[sz]ed|authori[sz]ation|eligib(le|ility)|right|entitled|permitted)\b.*\b(work|employ)|^(u\.?s\.? |us |united states )?(work|employment) (authori[sz]ation|eligibility)\??$/, { not: /under 18|overtime|weekend|unable to provide|locations? (that )?you selected|office location|benefits|currently reside/ }),
+
+  // --- Voluntary self-identification ------------------------------------------------------------------------------------
+  rule('eeo.hispanic', /hispanic|latin[oax]/, { not: /race/ }),
+  rule('eeo.race', /\brace\b|\bethnic/),
+  rule('eeo.transgender', /transgender|\btrans\b/),
+  rule('eeo.orientation', /sexual orientation|lgbt/),
+  rule('eeo.pronouns', /\bpronouns?\b/),
+  rule('eeo.gender', /\bgender\b|^sex$/),
+  rule('eeo.veteran', /veteran|military (status|service)|armed forces|served in the/),
+  rule('eeo.disability', /\bdisabilit|\bdisabled\b/, { not: /accommodat/ }),
+
+  // --- Yes/no questions employers repeat --------------------------------------------------------------------------------
+  rule('availability.over_18', /(at least|over|minimum of|are you|above|currently) ?(the age of )?(18|eighteen)\b|\b18 (years|or older)|legal(ly)? (working )?age|age of majority/, { not: /^if|under 18|permit/ }),
+  rule('history.convicted', /convict|felony|misdemeanor|criminal (record|history|offen)|plea?d(ed)? guilty/),
+  rule('history.noncompete', /non-? ?compet|non-? ?solicit|restrictive covenant|garden leave|(agreement|contract\w*|obligation|restriction)s?\b.*(prevent|restrict|limit|prohibit|interfere|impact|hinder|on your employment)/, { not: /civilian|ethics/ }),
+  rule('history.government', /government (employee|official)|public official|employed by (the|a) (federal|state|u\.?s\.?) government|politically exposed/, { not: /family/ }),
+  rule('history.relatives', /\brelatives?\b|\brelated to (any|an?|some)(one|body)?\b|family members?/, { kinds: CHOICE, not: /relative to|health care/ }),
+  rule('history.applied_before', /(previously|ever|before|already|last \d+|within the (last|past))\b.*\bappl(y|ied)\b|\bappl(y|ied)\b.*(before|previously|in the past|(past|last) \d+)/),
+  rule('history.source', /how (did|have|do) you (first |initially )?(hear|learn|find|come across|discover)|where did you (first )?(hear|find|learn|see)|(referral|application|candidate|recruit\w*) source|^source$|heard about us/, { not: /in more detail|please (explain|elaborate)|who (referred|told)|find (the|this) (interview|process)/ }),
+  rule('history.referred', /\breferr(ed|al)\b/, { kinds: CHOICE }),
+  rule('history.worked_here', /(have|did|were|are) you\b.*\b(ever|previously|previous|former|formerly|now|currently|before|past)\b.*\b(work(ed)?|employ(ed|ee)|intern(ed)?|contractor)\b|(have|did) you (ever )?work(ed)? (for|at)\b|^(previous|former|current) (?!or most)\w* ?employee$/, { kinds: CHOICE, not: /know |experience|years|skill|project|remote|shift|\bteam\b|authori|require|language|tools?|part[- ]time|enrolled|student|reside|leadership|phd|client|completed|program/ }),
+
+  // --- Availability ------------------------------------------------------------------------------------------------------
+  rule('availability.relocate', /relocat|willing to move/, { kinds: CHOICE, noDates: true, not: /need to relocate|legally|authori[sz]ed|(not|no) .*(offer|provide).*are you able to work|offered\. are you able|commuting distance|or are you currently|accommodat/ }),
+  rule('availability.travel', /(willing|able|comfortable|available)\b.*\btravel|^travel (requirement|percentage)/, { kinds: CHOICE }),
+  rule('availability.onsite', /(willing|able|comfortable|available|commit|open|can you|will you|confirm)\b.*(\bon-?site|on site|in[- ]person|in[- ](the )?office|hybrid|commut|from (the|our|one of our) [\w ]*office|(at|to) (one of )?our [\w ]*(office|headquarters|hq))/, { kinds: ['select', 'combobox', 'radio', 'buttons'], noDates: true, not: /legally|authori[sz]ed|located in|locations you|currently based|reside|reliable|living in|\bfeb\b|\bjan\b/ }),
+  rule('availability.dates', /(start|begin)\w*\b.*\b(and|to|through|-)\b.*\b(end|finish|latest)\b|what dates (are|would|will) you|^(internship |target )?(dates|date range)( of availability)?$/, { kinds: TEXT }),
+  rule('availability.end', /\bend(ing)? date\b|\b(when|what date)\b.*\b(end|ending|finish|conclude|leave)\b|(latest|last) (date|day)|available (until|through)\b/, { noDates: true, not: /graduat|degree|studies|employ(er|ment)|school|enroll|offer|deadline/ }),
+  rule('availability.start', /\bstart date\b|(earliest|soonest|ideal|preferred|desired|available|availability)\b.*\b(start|begin|join|commence|date)|\b(when|what date|how soon)\b.*\b(start|begin|join|commence|available)|date\b.*\bavailab|^availab(le|ility)( date| to start| from)?$/, { not: /^are you|graduat|degree|education|school|university|\bclass\b|enroll|program (start|began)|full-time offer|full time offer|return|suit|cohort|target|licen[cs]e|expected to run/ }),
+  rule('availability.salary', /(salary|compensation|\bpay\b|wage|remuneration|hourly rate)\b.*(expect|desire|requir|range|target|request|minimum)|(expect|desire|requir|target|minimum|requested)\w*.*(salary|compensation|\bpay\b|wage|hourly rate)/, { not: /current (salary|compensation)|comfortable with|does this|align/ }),
+
+  // --- Name ----------------------------------------------------------------------------------------------------------------
+  rule('name.preferred_last', /preferred (last|family|sur)/, { short: true }),
+  rule('name.preferred', /^(what is your |your )?prefer(red)? (first |given )?name|nick ?name|(name|what) .*(go by|prefer to be called|like to be called|should we call)|known as|chosen name|different preferred name/),
+  rule('name.first', /\b(first|given|fore)[ -]?names?\b/, { short: true, not: /and last|\/ ?last|last name|referr|emergency|manager|reference|supervisor|parent/ }),
+  rule('name.middle', /middle (name|initial)/, { short: true }),
+  rule('name.last', /\b(last|family|sur)[ -]?names?\b/, { short: true, not: /first|referr|emergency|manager|reference|maiden|supervisor|parent/ }),
+  rule('name.suffix', /^(name )?suffix$|^prefix$|^salutation$|^title \(mr/),
+  rule('name.full', /^((what is )?your |candidate |applicant )?(legal |full |complete )*(first (and|&) last )?name( \(?(first|as it appears|as shown|full|legal).*)?[?:]?$/, { short: true }),
+
+  // --- Contact -------------------------------------------------------------------------------------------------------------
+  rule('contact.email', /(university|college|school|personal)[- ](issued )?e-?mail/),
+  rule('contact.email', /\be-?mail\b/, { short: true, not: /manager|supervisor|reference|referr|emergency|recruiter|parent|alternat|secondary|manage|opt/ }),
+  rule('contact.phone_type', /(phone|device|number) (device )?type|type of (phone|device|number)/, { short: true }),
+  rule('contact.phone_extension', /^(phone )?ext(ension)?\.?$|phone extension/, { short: true }),
+  rule('contact.phone_country', /country (phone |calling |dialing )?code|(phone|dial\w*|calling) (country )?code|phone country/, { short: true }),
+  rule('contact.phone', /\b(phone|mobile|cell(ular)?|telephone|contact number|téléphone)\b/, { short: true, not: /manager|supervisor|reference|emergency|recruiter|parent|alternat|secondary|\bios\b|android/ }),
+  rule('links.all', /linked ?in.*(git ?hub|website|scholar|portfolio)|(git ?hub|website|scholar|portfolio).*linked ?in|^(relevant |other |any )*(links|urls)$/, { kinds: ['textarea'] }),
+  rule('links.linkedin', /linked ?in/, { not: /how did you|hear|found/, short: false }),
+  rule('links.github', /git ?hub|git ?lab|bitbucket/, { kinds: ['text'], not: /proud|describe|example|share code/ }),
+  rule('links.other', /twitter|\bx\.com|facebook|instagram|stack ?overflow|kaggle|dribbble|behance|google scholar|leetcode|hugging ?face|tiktok|youtube/, { short: true, kinds: ['text'] }),
+  rule('links.website', /^(what is your |personal |your |portfolio |professional |online )*(web ?site|portfolio|web ?page|blog|url|link)s?\b.{0,40}$|portfolio (url|link|website)|personal (site|url|page|website)/, { kinds: ['text'], not: /password|company|uid|hear/ }),
+
+  // --- Education ---------------------------------------------------------------------------------------------------------------
+  rule('education.school', /(college|university|school)\b.*\b(currently attend|studying at)/, { not: /^(are|do|will) you/ }),
+  rule('education.gpa', /\bgpa\b|grade point average|cumulative (grade|average)/, { not: /(?<!under)graduate|doctora|master|high school|above|at least|minimum|grading scale/ }),
+  rule('education.school', /^(what|which|enter|select|please (enter|select|re-?confirm|provide|indicate|list|specify)|from the dropdown|current|your|name of)\b.*\b(school|university|college|institution)\b|^(school|university|college|institution)( ?(\/|or) ?(school|university|college|institution))*( name| attended)?$/, { not: /location|scale|when|degree|major|expected|gpa|level|year|cluster|events?|society|campus|club|standing|availab|e-?mail|high ?school/ }),
+  rule('education.end', /graduat\w* (date|month|year|term|semester|timeline|class)|(expected|anticipated|estimated|projected)\b.*(graduat|completion|conferral)|\b(when|what|which)\b.*\b(date|month|year|semester|term|do you|are you|will you|did you|is|expect)\b.*\b(graduat|complete your (studies|degree|program|university|education)|finishing your)|^graduation|(degree|program) (completion|conferral) date|class of\b|completion year|finish\w* your (academic|university|college)? ?(studies|degree)/, { not: /high ?school|doctora|\bphd\b|master|graduate (school|program|degree|student)|before graduating|return|grade|requirement|plan(s|ning)? (to do )?after|months? after|how many/ }),
+  rule('education.year', /(class|academic|school|college|undergraduate|university) (year|standing|level|status)\b|\byear\b.*\b(in|of|at) (school|college|university|study|your)\b|(freshman|sophomore)\b.*(junior|senior)|(which|what) (best )?.{0,30}(applies|describes) .*(undergrad|student year)|^year in\b/, { not: /graduat|phd|^are you|experience|final year/ }),
+  rule('education.level', /(current|which|what)\b.*\b(level of (study|degree|education|schooling)|degree level|education level)|(level of (study|schooling|education)|degree)\b.*\b(currently|in progress|pursuing|seeking)|^(current )?(academic )?degree( type| level| program| sought)?$|degree of study|degree are you/, { not: /field|major|discipline|completed|obtained|have completed|gis\b|^are you/ }),
+  rule('education.completed', /highest\b.*\b(education|degree|schooling|qualification)|(education|degree)\b.*\b(completed|obtained|attained|received)/, { kinds: CHOICE, not: /pursuing|in progress|attending|^are you|^is your|^have you|\bby\b/ }),
+  rule('education.major', /^(what is |what's |your |primary |current |intended |undergraduate |undergrad )*(major|field\(?s?\)? of study|discipline|area of study|concentration|course of study|degree (program|subject))\b.{0,40}$|^major\b/, { not: /why|interest|second|minor/ }),
+  rule('education.second_major', /(second(ary)?|double) major/, { short: true }),
+  rule('education.minor', /\bminors?\b/, { short: true, not: /major/ }),
+  rule('education.enrolled', /^(are|will) you\b.*\b(student|enrolled)\b/, { kinds: CHOICE, not: /bachelor|master|\bphd\b|doctor|graduate|degree|major|discipline|engineering|science| at (?!the time|least)|final year|eligible|credit|university of|available|groups?\b/ }),
+
+  // --- Current job ------------------------------------------------------------------------------------------------------------------
+  rule('experience.current_company', /(current|most recent|latest|present) ?(\/|or)? ?((most )?recent )?(employer|company|organi[sz]ation)|^(employer|current company|org|organization)$|(employer|organization) of your most recent/, { kinds: TEXT }),
+  rule('experience.current_title', /(current|most recent|latest|present) ?(\/|or)? ?((most )?recent )?(job |position |role )?(title|role|position)\b|title of your most recent/, { kinds: TEXT }),
+
+  // --- Address ------------------------------------------------------------------------------------------------------------------------
+  rule('address.line2', /address( line)? ?(2|two)\b|\b(apt|apartment|suite|unit)\b/, { short: true }),
+  rule('address.line1', /address( line)? ?(1|one)\b|(street|mailing|home|current|permanent|postal|residential|physical) address|^(full )?address$|^street$/, { short: true, not: /e-?mail/ }),
+  rule('address.full', /(permanent|mailing|home|current) address \(/, { kinds: TEXT }),
+  rule('address.postal', /\b(zip|postal|post) ?code\b|^zip$|^postal$|^postcode$/, { short: true }),
+  rule('address.county', /^county\b/, { short: true }),
+  rule('address.city_state', /\bcity\b.*\b(state|country)\b|(current|your|home) location|where (are you|do you) (currently |presently )?(based|located|live|reside)|location \(city\)|^location$|city \(|(city|location) (of residence|you (live|reside))/, { kinds: TEXT, not: /office|prefer|interested|relocat|duration|during|willing|job/ }),
+  rule('address.city_state', /^(location|current location|your location|location \(city\))$/, { kinds: ['combobox'] }),
+  rule('address.city', /^(current |home |your )?(city|town)( ?(\/|or) ?town)?$/, { short: true }),
+  rule('address.state', /^(current |home |your |u\.?s\.? |residing )*(state|province|region)( ?(\/|or|,|of) ?\w+)*( \(.*\))?$|\bstate\b.*\b(do you|you)\b.*\b(reside|live)|^state of residen/, { short: true, not: /statement|remote/ }),
+  rule('address.country', /^(current |home |your )?(country)( ?(\/|or|of) ?\w+)*$|\bcountry\b.*(do you|are you)\b.*(reside|live|located|based)/, { short: true, not: /citizen|national|phone/ }),
+
+  rule('skills', /^(your |key |technical |relevant )?skills?( ?(\/|and|&) ?\w+)*$|type to add skills/, { short: true }),
+  rule('languages', /^languages?( spoken)?$/, { short: true }),
+  rule('date.today', /^(today'?s? )?date$|^date signed$|^current date/, { short: true }),
+];
+
+// Inside a repeated block ("Work Experience 2") the labels are short and mean something else than on the main form.
+const SECTIONS = {
+  experience: [
+    ['company', /company|employer|organi[sz]ation/], ['title', /title|position|role(?! desc)/], ['location', /location|city/],
+    ['current', /current(ly)? (work|employ|position|role|job)|i (currently|presently|still)|present$/], ['start', /start|from|begin/],
+    ['end', /\bend|\bto\b|until|finish/], ['description', /description|responsibilit|duties|summary|details/],
+  ],
+  education: [
+    ['school', /school|university|college|institution/], ['degree', /degree|qualification/], ['minor', /minor/],
+    ['major', /field|major|discipline|subject|area of study|course/], ['gpa', /gpa|grade|result/],
+    ['current', /current(ly)? (attend|enroll|stud)|i (currently|presently|still)/], ['start', /start|from|begin|first year/],
+    ['end', /\bend|\bto\b|graduat|complet|last year|until/],
+  ],
+};
+
+/** The rule key for a field, or null for an open question. field: {label, kind, section?} */
+export function classify(field) {
+  const label = plain(field.label);
+  if (!label) return null;
+  if (field.section) {
+    const found = SECTIONS[field.section.kind]?.find(([, pattern]) => pattern.test(label));
+    return found ? `${field.section.kind}[].${found[0]}` : null;
+  }
+  for (const { key, yes, not, short, kinds, noDates } of RULES) {
+    if (kinds && !kinds.includes(field.kind)) continue;
+    if (short && label.length > SHORT) continue;
+    if (noDates && DATES.test(label)) continue;
+    if (yes.test(label) && !not?.test(label)) return key;
+  }
+  return null;
+}
+
+/** Questions Claude must never answer: a blank here goes to the user. Keep in step with SENSITIVE in writer.py. */
+export const SENSITIVE = /\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|citizen|nationalit|immigration|\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|pronoun|veteran|disabilit|non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)/i;
+
+export function isSensitive(field) {
+  const key = classify(field);
+  return SENSITIVE.test(field.label) || /^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government)/.test(key ?? '');
+}
+
+/** Employers who ask for answers written without AI. Matching text turns drafting off for that page. */
+const NO_AI = /(do not|don'?t|not to|refrain from|avoid|without)\b[^.]{0,40}\b(us(e|ing|age)|help|assistance|rely|submit)\b[^.]{0,40}\b(ai|a\.i\.|artificial intelligence|chat ?gpt|llms?|language models?|generative)\b|\b(ai|artificial intelligence|chat ?gpt|llm)\b[^.]{0,120}\b(not (permitted|allowed|acceptable)|prohibited|disqualif\w+|forbidden)/i;
+
+export function forbidsAi(text) {
+  return NO_AI.test(String(text ?? '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' '));
+}

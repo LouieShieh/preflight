@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { classify, forbidsAi, isSensitive } from '../../extension/content/match.js';
+
+// Questions from real application forms, with the company names changed.
+const CASES = {
+  'name.first': ['First Name*', 'Legal First Name', 'Given Name(s)'],
+  'name.last': ['Last Name *', 'Family name', 'Surname'],
+  'name.full': ['Name', 'Full name', 'What is your full legal name?', 'Your Name:', 'First and last name'],
+  'name.preferred': ['Preferred First Name', "Preferred First Name: Enter the name you go by—even if it's your legal name."],
+  'contact.email': ['Email', 'E-mail address', 'Please provide your university email address.'],
+  'contact.phone': ['Phone', 'Mobile Phone Number', 'Cell'],
+  'contact.phone_type': ['Phone Device Type'],
+  'contact.phone_country': ['Country Phone Code', 'Phone country'],
+  'contact.phone_extension': ['Phone Extension'],
+  'links.linkedin': ['LinkedIn Profile', 'What is your LinkedIn profile URL? If applicable, please share the link.'],
+  'links.github': ['Github Link', 'Website (e.g., Github)'],
+  'links.website': ['Website', 'Website/Portfolio', 'What is your personal website or online portfolio? If applicable, please share the link.'],
+  'address.line1': ['Address Line 1', 'Street Address', 'Address'],
+  'address.line2': ['Address Line 2', 'Apt / Suite'],
+  'address.city': ['City', 'City/Town'],
+  'address.state': ['State', 'State/Province/Region'],
+  'address.postal': ['Postal/ZIP Code', 'Zip Code'],
+  'address.city_state': ['Where are you currently located?', 'Please provide your city and state of residence.'],
+  'education.gpa': ['GPA:', 'What is your GPA on a 4-point scale?', 'GPA (Undergraduate)'],
+  'education.end': ['Graduation Date (MM/YYYY)', 'What year did you graduate or are expected to graduate?', 'If you are currently enrolled in a university or program, when do you expect to graduate or complete your program? (Select the closest date.)', 'When do you expect to finish your academic studies?'],
+  'education.school': ['What is the name of your university?', 'What university are you currently studying at or have most recently graduated from?', 'School'],
+  'education.major': ['Major/Field of study', 'What is your major?', 'Discipline'],
+  'history.source': ['How did you hear about Acme?', 'How did you first learn about Acme as an employer?'],
+  'availability.start': ['Desired Start Date', 'When are you able to join Acme as an intern? (12 week minimum)'],
+  'availability.end': ['When do you plan on ending your internship?'],
+  'availability.dates': ['What is your desired start date and end date?'],
+  'availability.salary': ['Desired Compensation', 'What are your salary expectations?'],
+  follow_up: ['If other, please specify', 'If you answered "Yes" above, please specify relevant details (company name, job title, deadline date).', 'Legal Name (if different than above)'],
+};
+const CHOICES = {
+  'auth.authorized': ['Are you legally authorized to work in the United States?', 'U.S. WORK AUTHORIZATION', 'Do you have the right to work in the UK?'],
+  'auth.no_sponsorship': ['Are you authorized to work in the United States without sponsorship?', 'Are you currently authorized to work in the United States, on a full time basis without restriction?', 'Are you legally authorized to work in the United States for any US employer now and in the future?'],
+  'auth.sponsorship': ['Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?', 'Would you require visa sponsorship at any time in the future?', 'Will you now or in the future require Acme to sponsor you in the UK?'],
+  'auth.any_employer': ['Are you currently authorized to work for all employers in the country where this job is based?'],
+  'auth.us_person': ['Are you a US citizen, US national, legal permanent resident, asylee, or refugee?', 'EXPORT CONTROLS: This position may require access to information and technology subject to U.S. export controls. Are you a U.S. person?'],
+  'auth.us_citizen': ['Are you a US Citizen?'],
+  'auth.status': ['What is your current work authorization status in the United States?', 'Citizenship Status'],
+  'auth.cpt': ['Will you require CPT Authorization from your school to work as an intern?'],
+  'consent.agree': ['Privacy Policy', 'I certify that the information I have provided is correct to the best of my knowledge.', 'By clicking the “I Accept” button, you confirm that you have read our notice'],
+  'consent.sms': ['By selecting YES, I consent to receive recruiting SMS messages from Acme at the phone number provided on my job application.'],
+  'eeo.pronouns': ['What are your preferred pronouns?'],
+  'eeo.race': ['Race', 'What is your ethnicity?'],
+  'eeo.veteran': ['Veteran Status'],
+  'eeo.disability': ['Disability Status'],
+  'history.worked_here': ['Have you ever worked for Acme before, as an employee or a contractor/consultant?', 'Are you a current or former Acme employee?'],
+  'history.relatives': ['Do you have any relatives employed by Acme?'],
+  'history.referred': ['Were you referred to Acme by a current employee?'],
+  'history.noncompete': ['Are you subject to any restrictive covenants (e.g., non-compete or non-solicitation agreements)?'],
+  'availability.relocate': ['Are you willing to relocate to Austin, Texas for this job?'],
+  'availability.onsite': ['Are you willing to work in the office 5-days a week?', 'Are you able to commute to Seattle, WA for an in-person internship?'],
+  'availability.over_18': ['Are you at least 18 years of age?'],
+  'education.enrolled': ['Are you currently a student?', 'Are you currently enrolled in a university or program and will return to the program upon completion of internship?'],
+  'education.level': ['Which level of degree are you currently pursuing?', 'What is your current level of study?'],
+  'education.completed': ['Highest Level of Education Obtained'],
+};
+
+// These look like something a rule knows but need to be read. A rule here would give a wrong answer.
+const OPEN = {
+  text: ['Why did you want to become an engineer in your respective discipline?', 'What year did you graduate high school?', 'Tell us about a project on GitHub you are proud of and describe your part in it.'],
+  select: ['Are you currently enrolled at Northwest State University?', 'Do you require any reasonable adjustments or accommodations to participate in the recruitment process?',
+    'Are you able to be onsite in San Carlos, CA from Feb 1st - Feb 5th, 2027?', 'How would you describe your current level of experience using AI tools?', 'Would you need to relocate to work regularly from this office?',
+    'If not 18 years old, can you furnish a state work permit?', 'Do you know any current or former employee of Acme?', 'Are you a member of any of these student groups?', 'What Acme sponsored conferences have you attended?'],
+};
+
+for (const [kind, cases] of [['text', CASES], ['select', CHOICES]]) {
+  for (const [key, labels] of Object.entries(cases)) {
+    test(`${kind}: ${key}`, () => {
+      for (const label of labels) assert.equal(classify({ label, kind }), key, label);
+    });
+  }
+}
+
+test('questions that need reading have no rule', () => {
+  for (const [kind, labels] of Object.entries(OPEN)) {
+    for (const label of labels) assert.equal(classify({ label, kind }), null, label);
+  }
+});
+
+test('labels inside a repeated block', () => {
+  const at = (kind, label) => classify({ label, kind: 'text', section: { kind, index: 1 } });
+  assert.equal(at('experience', 'Job Title*'), 'experience[].title');
+  assert.equal(at('experience', 'I currently work here'), 'experience[].current');
+  assert.equal(at('education', 'School or University'), 'education[].school');
+  assert.equal(at('education', 'Overall Result (GPA)'), 'education[].gpa');
+  assert.equal(at('experience', 'Favorite color'), null);
+});
+
+test('documents', () => {
+  assert.equal(classify({ label: 'Resume/CV', kind: 'file' }), 'docs.resume');
+  assert.equal(classify({ label: 'Cover Letter', kind: 'file' }), 'docs.cover_letter');
+  assert.equal(classify({ label: 'Please upload a copy of an unofficial undergraduate transcript.', kind: 'file' }), 'docs.transcript');
+  assert.equal(classify({ label: 'Work sample', kind: 'file' }), null);
+});
+
+test('sensitive questions', () => {
+  for (const label of ['Date of birth', 'Please provide visa status and expiration if applicable.', 'Gender', 'Have you ever been convicted of a crime?']) {
+    assert.ok(isSensitive({ label, kind: 'text' }), label);
+  }
+  assert.ok(!isSensitive({ label: 'Why do you want to join us?', kind: 'textarea' }));
+});
+
+test('employers who ask for answers without AI', () => {
+  for (const text of ['We want to hear your answers in your own voice, so we kindly ask that you do not use AI to write your responses.',
+    'I understand the use of artificial intelligence (AI) during any part of the recruiting process is not permitted and will result in the immediate disqualification.',
+    'Please answer without the help of ChatGPT.']) assert.ok(forbidsAi(text), text);
+  for (const text of ['How has AI changed the way you approach your work?', 'We do not build AI. We use Python.', 'You will use AI tools every day.']) assert.ok(!forbidsAi(text), text);
+});
