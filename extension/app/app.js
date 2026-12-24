@@ -70,50 +70,104 @@ async function profilePage() {
         section.list ? listSection(section, profile, missing) : h('div.fields', section.fields.map(field => row(field, at(profile, field.key), field.key, value => call('profile.set', { path: field.key, value }), missing.includes(field.key))))))));
 }
 
+// --- Tables ----------------------------------------------------------------------------------------------------------------------------------
+
+/** rows: arrays of cells. The last cell of a row holds its buttons. */
+function table(heads, rows) {
+  const cell = (content, index, row) => h(index === row.length - 1 ? 'td.act' : 'td', content);
+  return h('div.scroll', h('table',
+    h('thead', h('tr', [...heads, ''].map(text => h('th', text)))),
+    h('tbody', rows.map(row => h('tr', row.map(cell))))));
+}
+
+const field = (label, control, { wide = false, help } = {}) => h(`div.field${wide ? '.wide' : ''}`, h('label', { htmlFor: control.id }, label), control, help && h('p.small.soft', help));
+
 // --- Saved answers ----------------------------------------------------------------------------------------------------------------------------
 
 async function answersPage() {
   const items = await call('answers.list');
-  const question = h('input', { id: 'question', placeholder: 'What is your favorite programming language?' }), answer = h('textarea', { id: 'answer' }), company = h('input', { id: 'company', placeholder: 'Blank: for every company' });
-  return h('div.stack', h('h1', 'Saved answers'), h('p.soft', 'Used whenever a form asks the same thing. Your answers here win over your profile and over Claude.'),
-    items.length === 0 ? h('p', 'Nothing saved yet. Answers you type in the side panel end up here.') : h('div.scroll', h('table', h('thead', h('tr', ['Question', 'Answer', 'For', ''].map(text => h('th', text)))), h('tbody', items.map(item => {
-      const box = h('textarea', { value: item.answer, 'aria-label': `Answer to: ${item.question}`, async onchange() { await call('answers.save', { question: item.question, answer: box.value, company: item.company ?? '' }); tell('Saved'); } });
-      return h('tr', h('td', { style: 'width: 38%' }, item.question), h('td', box), h('td', item.company || 'Everyone'), h('td.act', button('button.plain', 'Delete', async () => { await call('answers.delete', { id: item.id }); await show(); })));
-    })))),
-    h('section.entry', h('h2', 'Add an answer'), h('div.fields', h('div.field.wide', h('label', { htmlFor: 'question' }, 'Question, as the form words it'), question), h('div.field.wide', h('label', { htmlFor: 'answer' }, 'Answer'), answer), h('div.field', h('label', { htmlFor: 'company' }, 'Only for this company'), company)),
-      h('div.row', button('button.main', 'Save', async () => {
-        if (!question.value.trim() || !answer.value.trim()) throw new Error('Both the question and the answer are needed.');
-        await call('answers.save', { question: question.value, answer: answer.value, company: company.value });
-        await show();
-      }))));
+  const row = item => {
+    const box = h('textarea', { value: item.answer, 'aria-label': `Answer to: ${item.question}`, async onchange() {
+      await call('answers.save', { question: item.question, answer: box.value, company: item.company ?? '' });
+      tell('Saved');
+    } });
+    return [item.question, box, item.company || 'Everyone', button('button.plain', 'Delete', async () => { await call('answers.delete', { id: item.id }); await show(); })];
+  };
+  const question = h('input', { id: 'question', placeholder: 'What is your favorite programming language?' });
+  const answer = h('textarea', { id: 'answer' });
+  const company = h('input', { id: 'company', placeholder: 'Blank: for every company' });
+  const add = button('button.main', 'Save', async () => {
+    if (!question.value.trim() || !answer.value.trim()) throw new Error('Both the question and the answer are needed.');
+    await call('answers.save', { question: question.value, answer: answer.value, company: company.value });
+    await show();
+  });
+  return h('div.stack', h('h1', 'Saved answers'),
+    h('p.soft', 'Used whenever a form asks the same thing. Your answers here win over your profile and over Claude.'),
+    items.length ? table(['Question', 'Answer', 'For'], items.map(row)) : h('p', 'Nothing saved yet. Answers you type in the side panel end up here.'),
+    h('section.entry', h('h2', 'Add an answer'),
+      h('div.fields', field('Question, as the form words it', question, { wide: true }), field('Answer', answer, { wide: true }), field('Only for this company', company)),
+      h('div.row', add)));
 }
 
 // --- Accounts ---------------------------------------------------------------------------------------------------------------------------------------
 
+/** "https://acme.example.com/login" or "acme.example.com" -> "acme.example.com" */
+function hostOf(text) {
+  const address = /^https?:\/\//.test(text) ? text : `https://${text}`;
+  const host = URL.canParse(address) ? new URL(address).host : '';
+  return host.includes('.') ? host : '';
+}
+
 async function accountsPage() {
   const accounts = await call('account.list');
-  return h('div.stack', h('h1', 'Accounts'), h('p.soft', 'Each job site gets its own random password, kept in the macOS keychain. You can also find them in Keychain Access by searching for "Preflight".'),
-    accounts.length === 0 ? h('p', 'No accounts yet.') : h('div.scroll', h('table', h('thead', h('tr', ['Site', 'Email', 'Created', ''].map(text => h('th', text)))), h('tbody', accounts.map(account => h('tr',
-      h('td', account.site, account.state === 'pending' && h('p.small.warn', 'Sign-up not confirmed')), h('td', account.email), h('td', account.created), h('td.act',
-        button('button.plain', 'Copy password', async element => { const { password } = await call('account.find', { site: account.site }) ?? {}; if (!password) throw new Error('Not in the keychain any more.'); await copy(password, element); }),
-        button('button.plain', 'Forget', async element => {
-          if (element.textContent === 'Forget') { element.textContent = 'Really forget it?'; return; }
-          await call('account.delete', { site: account.site });
-          await show();
-        }))))))));
+  const copyPassword = ({ site }) => button('button.plain', 'Copy password', async element => {
+    const found = await call('account.find', { site });
+    if (!found) throw new Error('Not in the keychain any more.');
+    await copy(found.password, element);
+  });
+  const forget = ({ site }) => button('button.plain', 'Forget', async element => {
+    if (element.textContent === 'Forget') { element.textContent = 'Really forget it?'; return; }
+    await call('account.delete', { site });
+    await show();
+  });
+  const row = account => [
+    [account.site, account.state === 'pending' && h('p.small.warn', 'Sign-up not confirmed')],
+    account.email, account.created, [copyPassword(account), forget(account)],
+  ];
+  const site = h('input', { id: 'site', placeholder: 'acme.wd5.myworkdayjobs.com', spellcheck: false });
+  const email = h('input', { id: 'email', type: 'email', autocomplete: 'off' });
+  const password = h('input', { id: 'password', type: 'password', autocomplete: 'new-password' });
+  const add = button('button.main', 'Save to keychain', async () => {
+    const host = hostOf(site.value.trim());
+    if (!host || !email.value.trim() || !password.value) throw new Error('Site, email and password are all needed.');
+    await call('account.save', { site: host, email: email.value.trim(), password: password.value });
+    await show();
+  });
+  return h('div.stack', h('h1', 'Accounts'),
+    h('p.soft', 'Each job site gets its own random password, kept in the macOS keychain. You can also find them in Keychain Access by searching for "Preflight".'),
+    accounts.length ? table(['Site', 'Email', 'Created'], accounts.map(row)) : h('p', 'No accounts yet.'),
+    h('section.entry', h('h2', 'Add an account you already have'),
+      h('div.fields', field('Site', site, { wide: true, help: 'The address of the sign-in page. Preflight uses the account only there.' }), field('Email', email), field('Password', password)),
+      h('div.row', add)));
 }
 
 // --- Applications ---------------------------------------------------------------------------------------------------------------------------------------
 
 const STATES = { started: 'Started', ready: 'Waiting for your Submit', submitted: 'Submitted' };
+
 async function applicationsPage() {
   const items = await call('application.list');
-  const rows = items.filter(item => item.state === 'submitted').map(item => item.row);
-  return h('div.stack', h('h1', 'Applications'), h('p.soft', 'What Preflight worked on. A copied row can be pasted straight into your tracker spreadsheet; its columns are set in the profile under Behavior.'),
-    rows.length > 1 && h('div.row', button('button', `Copy all ${rows.length} submitted rows`, element => copy(rows.join('\n'), element))),
-    items.length === 0 ? h('p', 'Nothing yet.') : h('div.scroll', h('table', h('thead', h('tr', ['Company', 'Job', 'State', 'Date', ''].map(text => h('th', text)))), h('tbody', items.map(item => h('tr',
-      h('td', item.company ?? ''), h('td', /^https?:/.test(item.url) ? h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.title ?? item.url) : item.title), h('td', STATES[item.state] ?? item.state), h('td', item.submitted ?? item.updated),
-      h('td.act', button('button.plain', 'Copy row', element => copy(item.row, element)))))))));
+  const submitted = items.filter(item => item.state === 'submitted').map(item => item.row);
+  const row = item => [
+    item.company ?? '',
+    /^https?:/.test(item.url) ? h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.title || item.url) : item.title,
+    STATES[item.state] ?? item.state, item.submitted ?? item.updated,
+    button('button.plain', 'Copy row', element => copy(item.row, element)),
+  ];
+  return h('div.stack', h('h1', 'Applications'),
+    h('p.soft', 'What Preflight worked on. A copied row can be pasted straight into your tracker spreadsheet; its columns are set in the profile under Behavior.'),
+    submitted.length > 1 && h('div.row', button('button', `Copy all ${submitted.length} submitted rows`, element => copy(submitted.join('\n'), element))),
+    items.length ? table(['Company', 'Job', 'State', 'Date'], items.map(row)) : h('p', 'Nothing yet.'));
 }
 
 // --- Setup ----------------------------------------------------------------------------------------------------------------------------------------------------
