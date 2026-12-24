@@ -140,8 +140,10 @@ function draw() {
 }
 draw.changed = next => { const key = JSON.stringify([next.open, next.items?.length]); const changed = key !== draw.key; draw.key = key; return changed; };
 
+const fixed = Number(new URLSearchParams(location.search).get('tab'));   // panel.html?tab=12 shows that tab's run in a page of its own
+
 async function refresh() {
-  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  [tab] = fixed ? [await chrome.tabs.get(fixed)] : await chrome.tabs.query({ active: true, currentWindow: true });
   run = tab ? (await chrome.storage.session.get(`run:${tab.id}`))[`run:${tab.id}`] ?? null : null;
   draw();
 }
