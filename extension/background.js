@@ -136,9 +136,9 @@ chrome.tabs.onRemoved.addListener(tabId => { frames.delete(tabId); change(tabId,
 chrome.tabs.onCreated.addListener(async tab => {
   if (tab.openerTabId === undefined) return;
   const run = await read(tab.openerTabId);
-  if (!run?.active || run.message !== 'Opening the application') return;
+  if (!run?.active || !run.opening) return;
   await ask(tab.openerTabId, run.frameId ?? 0, 'stop').catch(() => {});
   await change(tab.openerTabId, () => null);
-  await change(tab.id, () => ({ ...run, tabId: tab.id, frameId: undefined }));
+  await change(tab.id, () => ({ ...run, tabId: tab.id, frameId: undefined, phase: 'working', message: 'Reading the page', opening: false }));
   resumeSoon(tab.id);
 });
