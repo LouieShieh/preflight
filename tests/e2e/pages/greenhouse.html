@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Job Application for Software Engineer Intern at Acme</title><style>
+body{font:15px sans-serif;max-width:640px;margin:20px auto} .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)} .field-wrapper{margin:14px 0} label,.label{display:block}
+input[type=text],textarea{width:100%} .select__control{border:1px solid #888;padding:4px;display:flex} .select__menu{border:1px solid #888;background:#fff;position:absolute} .select__option{padding:4px} .select__input{border:0;outline:0;flex:1}
+.trap{position:absolute;left:-5000px}</style></head><body>
+<h1>Software Engineer Intern</h1><div class="job__location">New York, NY</div><p>Build tools that move freight. Python and TypeScript.</p>
+<form id="application-form">
+<div class="field-wrapper"><label for="first_name" class="label">First Name<span class="required">*</span></label><input id="first_name" type="text" aria-required="true" autocomplete="given-name"></div>
+<div class="field-wrapper"><label for="last_name" class="label">Last Name<span class="required">*</span></label><input id="last_name" type="text" aria-required="true"></div>
+<div class="trap"><label for="fax">Fax</label><input id="fax" type="text" tabindex="-1"></div>
+<div class="field-wrapper"><label for="website_2">Leave this field blank if you are human</label><input id="website_2" type="text"></div>
+<div class="field-wrapper"><label for="email" class="label">Email<span class="required">*</span></label><input id="email" type="text" aria-required="true"></div>
+<div class="field-wrapper select" data-options="United States +1|Canada +1|United Kingdom +44|France +33" data-id="country" data-label="Country*" data-required></div>
+<div class="field-wrapper"><label for="phone" class="label">Phone<span class="required">*</span></label><input id="phone" type="tel" aria-required="true" data-mask></div>
+<div class="field-wrapper"><div role="group" aria-labelledby="upload-label-resume" aria-required="true"><div id="upload-label-resume" class="label">Resume/CV<span class="required">*</span></div>
+<button type="button">Attach</button><label class="visually-hidden" for="resume">Attach</label><input id="resume" class="visually-hidden" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"><button type="button">Enter manually</button><p>Accepted file types: pdf, doc, docx, txt, rtf</p></div></div>
+<div class="field-wrapper"><div role="group" aria-labelledby="upload-label-cover_letter"><div id="upload-label-cover_letter" class="label">Cover Letter</div>
+<button type="button">Attach</button><label class="visually-hidden" for="cover_letter">Attach</label><input id="cover_letter" class="visually-hidden" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"></div></div>
+<div class="field-wrapper"><label for="question_1" class="label">LinkedIn Profile</label><input id="question_1" type="text"></div>
+<div class="field-wrapper select" data-options="Yes|No" data-id="question_2" data-label="Are you legally authorized to work in the United States?*" data-required></div>
+<div class="field-wrapper select" data-options="Yes|No" data-id="question_3" data-label="Will you now or in the future require sponsorship for employment visa status?*" data-required data-reveals="visa"></div>
+<div class="field-wrapper" id="visa" hidden><label for="question_4" class="label">What is your current visa status?<span class="required">*</span></label><input id="question_4" type="text" aria-required="true"></div>
+<div class="field-wrapper select" data-options="Spring 2027|Fall 2027|Spring 2028|Fall 2028|2029 or later" data-id="question_5" data-label="Expected Graduation*" data-required></div>
+<div class="field-wrapper select" data-search="School A|State College|State University|State University - West|Zed University" data-id="school--0" data-label="School" ></div>
+<div class="field-wrapper"><label for="question_6" class="label">Why do you want to work at Acme?<span class="required">*</span></label><textarea id="question_6" aria-required="true" maxlength="800"></textarea></div>
+<div class="field-wrapper select" data-options="Male|Female|Decline To Self Identify" data-id="gender" data-label="Gender"></div>
+<div class="field-wrapper"><label for="question_7" class="label">Do you agree to our privacy policy?</label><input id="question_7" type="checkbox"></div>
+<div class="application--submit"><button type="submit">Submit application</button></div></form>
+<script type="module">
+// A react-select work-alike: the menu exists only while open, clicks are taken on mousedown, and search answers after a pause
+for (const box of document.querySelectorAll('.select')) {
+  const { id, label, options, search } = box.dataset, all = (options ?? search).split('|');
+  box.innerHTML = `<label id="${id}-label" for="${id}" class="label select__label">${label.replace('*', '<span aria-hidden="true">*</span>')}</label><div><div class="select__control"><div class="select__value-container"></div><input class="select__input" id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="true" aria-labelledby="${id}-label" aria-required="${'required' in box.dataset}"><button type="button" aria-label="Toggle flyout" tabindex="-1">v</button></div></div>`;
+  const input = box.querySelector('input'), shell = box.lastElementChild; let menu, timer;
+  const hide = () => { menu?.remove(); menu = null; input.setAttribute('aria-expanded', 'false'); };
+  const draw = list => { hide(); menu = document.createElement('div'); menu.className = 'select__menu'; menu.id = `react-select-${id}-listbox`; menu.role = 'listbox'; input.setAttribute('aria-expanded', 'true');
+    menu.innerHTML = list.length ? '' : `<div>${search && !input.value ? 'Start typing' : 'No options'}</div>`;
+    for (const text of list) { const option = document.createElement('div'); option.className = 'select__option'; option.role = 'option'; option.textContent = text;
+      option.addEventListener('click', () => { box.querySelector('.select__value-container').innerHTML = `<div class="select__single-value">${text}</div>`; input.value = ''; hide(); if (box.dataset.reveals) document.getElementById(box.dataset.reveals).hidden = text !== 'Yes'; }); menu.append(option); }
+    shell.append(menu); };
+  const refresh = () => { const wanted = input.value.toLowerCase(); draw(search && !wanted ? [] : all.filter(text => text.toLowerCase().includes(wanted))); };
+  box.querySelector('.select__control').addEventListener('mousedown', event => { event.preventDefault(); input.focus(); menu ? hide() : refresh(); });
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, search ? 400 : 0); });
+  input.addEventListener('blur', () => setTimeout(() => { if (menu) hide(); input.value = ''; }, 0));
+  input.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+}
+// A masked phone field
+const phone = document.querySelector('[data-mask]'); phone.addEventListener('input', () => { const d = phone.value.replace(/\D/g, '').slice(-10); phone.value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d; });
+window.submitted = 0; document.querySelector('form').addEventListener('submit', event => { event.preventDefault(); window.submitted++; document.body.innerHTML = '<h1>Thank you for applying.</h1><p>Your application has been received.</p>'; });
+</script></body></html>

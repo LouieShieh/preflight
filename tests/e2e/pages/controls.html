@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Every kind of control</title><style>body{font:15px sans-serif;max-width:640px;margin:20px auto} .hidden-input{opacity:0;position:absolute;width:0;height:0} .active{background:#36c;color:#fff}</style></head><body><main>
+<nav><label for="q">Search jobs</label><input id="q"></nav>
+<ul><li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name" required></div></label></li>
+<li class="application-question"><div><div class="application-label multiple-choice"><div class="text">Are you authorized to work in the United States?<span class="required">✱</span></div></div><div class="application-field"><ul data-qa="multiple-choice">
+<li><label><input type="radio" name="cards[1][field0]" value="Yes" required><span>Yes</span></label></li><li><label><input type="radio" name="cards[1][field0]" value="No" required><span>No</span></label></li></ul></div></div></li></ul>
+<div class="entry" data-field-path="a1"><label class="_required_1 question-title" for="a1">Are you currently based in the United States?</label><div role="group" class="_yesno_1"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button><input type="checkbox" class="hidden-input" tabindex="-1" name="a1"></div></div>
+<div class="entry"><fieldset><label class="question-title">Which languages do you use?</label><div><span><input type="checkbox" id="l0" name="Python"></span><label for="l0">Python</label></div><div><span><input type="checkbox" id="l1" name="Java"></span><label for="l1">Java</label></div><div><span><input type="checkbox" id="l2" name="COBOL"></span><label for="l2">COBOL</label></div></fieldset></div>
+<div class="entry"><p>Where did you study before?</p><input name="field_17"></div>
+<div class="entry"><label for="state">State</label><select id="state"><option value="">Select...</option><option value="1">Maine</option><option value="2">Maryland</option></select></div>
+<div class="entry"><span id="bio">About you</span><div contenteditable="true" role="textbox" aria-labelledby="bio" style="min-height:40px;border:1px solid"></div></div>
+<div class="entry"><label><input type="checkbox" name="terms"> I agree to the terms</label></div>
+<div class="entry"><label for="start">Start date</label><input id="start" type="date"></div>
+<x-field label="Preferred name"></x-field></main>
+<script>
+for (const b of document.querySelectorAll('._yesno_1 button')) b.onclick = () => { for (const o of b.parentElement.querySelectorAll('button')) { o.setAttribute('aria-pressed', o === b); o.classList.toggle('active', o === b); } };
+customElements.define('x-field', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = `<label for="i">${this.getAttribute('label')}</label><input id="i">`; } });
+</script></body></html>

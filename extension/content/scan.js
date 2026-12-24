@@ -1,0 +1,281 @@
+// Finds the questions on the page: which control, what it asks, what the choices are.
+
+import { SENSITIVE } from './match.js';
+import { all, ancestors, closest, inside, oneLine, parent, referenced, textOf, visible, walk } from './dom.js';
+import { real } from './options.js';
+import { plain } from './text.js';
+
+const CONTROL = 'input, select, textarea, [contenteditable="true"], [contenteditable=""], button[aria-haspopup="listbox"], '
+  + '[role="combobox"], [role="radio"], [role="checkbox"], [role="switch"]';
+const IGNORED_TYPES = new Set(['hidden', 'submit', 'button', 'image', 'reset', 'range', 'color']);
+const NOT_THE_FORM = 'header, nav, footer, [role="search"], [role="navigation"], #onetrust-consent-sdk, [id*="cookie" i], [class*="cookie-" i], '
+  + '.iti__country-container, .iti__flag-container, .iti__dropdown-content, .grecaptcha-badge, [data-preflight]';
+const TRAP = /\brobots?\b|honey ?pot|leave (this|it|the)?.{0,20}(blank|empty)|if you('| a)re (a )?human|do not (fill|enter)/i;
+const GENERIC = /^(select( an?)?( option| one)?|search|type (here|to search).*|choose.*|please select.*|enter .{0,12}|required|toggle.*|open.*|yes|no|attach|upload.*|browse.*|start typing.*|your answer|answer|text)?[.…]*$/i;
+const PARTS = { month: /^(month|mm)$/, day: /^(day|dd)$/, year: /^(year|yyyy|yy)$/ };
+const LABELISH = 'legend, label, h1, h2, h3, h4, h5, h6, strong, b, [class*="label" i], [class*="question" i], [class*="title" i], [class*="heading" i]';
+
+const cleanLabel = text => oneLine(text).replace(/\s*[*✱]+\s*/g, ' ').replace(/\s*\((required|optional)\)\s*$/i, '').trim();
+const usable = text => (text && !GENERIC.test(cleanLabel(text)) ? text : null);
+
+// --- Collecting the controls -----------------------------------------------------------------------------------------------
+
+function kindOf(element) {
+  const role = element.getAttribute('role');
+  if (element.nodeName === 'SELECT') return element.multiple ? 'checkboxes' : 'select';
+  if (element.nodeName === 'BUTTON' && !['radio', 'checkbox', 'switch'].includes(role)) return 'combobox';
+  if (role === 'combobox') return 'combobox';
+  if (role === 'radio' || element.type === 'radio') return 'radio';
+  if (role === 'checkbox' || role === 'switch' || element.type === 'checkbox') return 'checkbox';
+  if (element.nodeName === 'TEXTAREA' || element.isContentEditable) return 'textarea';
+  if (element.type === 'file' || element.type === 'password' || element.type === 'date' || element.type === 'month') return element.type;
+  if (element.getAttribute('aria-autocomplete') === 'list' || element.getAttribute('aria-haspopup') === 'listbox') return 'combobox';
+  return 'text';
+}
+
+/** A checkbox or file input is often invisible itself; what counts is whether the thing drawn around it is there. */
+function reachable(element, kind) {
+  if (visible(element)) return true;
+  if (kind === 'file') return [...ancestors(element)].slice(0, 4).some(visible);
+  if (kind !== 'radio' && kind !== 'checkbox') return false;
+  if (element.getAttribute('tabindex') === '-1' && element.getAttribute('aria-hidden') === 'true') return false;
+  const labels = [...(element.labels ?? [])];
+  return labels.some(visible) || (!labels.length && !!parent(element) && visible(parent(element)));
+}
+
+function controls(root) {
+  const found = [];
+  for (const element of all(CONTROL, root)) {
+    if (element.nodeName === 'INPUT' && IGNORED_TYPES.has(element.type)) continue;
+    if (element.disabled || element.getAttribute('aria-disabled') === 'true') continue;
+    const kind = kindOf(element);
+    if (element.readOnly && kind === 'text') continue;
+    if (kind !== 'radio' && kind !== 'checkbox' && kind !== 'file' && element.getAttribute('aria-hidden') === 'true') continue;
+    if (closest(element, NOT_THE_FORM) || !reachable(element, kind)) continue;
+    if (element.nodeName !== 'INPUT' && found.some(({ element: other }) => other !== element && inside(other, element))) continue;
+    if (kind === 'combobox' && element.nodeName !== 'INPUT' && element.querySelector('input:not([type="hidden"])')) continue;
+    found.push({ element, kind });
+  }
+  return found;
+}
+
+/** Yes/No drawn as two buttons, with no input a script could set. */
+function buttonPairs(root) {
+  const pairs = new Map();
+  for (const button of all('button, [role="button"]', root)) {
+    if (!/^(yes|no)$/i.test(oneLine(button.textContent)) || !visible(button) || closest(button, NOT_THE_FORM)) continue;
+    const group = parent(button);
+    pairs.set(group, [...(pairs.get(group) ?? []), button]);
+  }
+  return [...pairs].filter(([, buttons]) => buttons.length === 2);
+}
+
+// --- Labels --------------------------------------------------------------------------------------------------------------------
+
+/** The label the page itself ties to a control. */
+function ownLabel(element) {
+  const skip = node => node === element || node.matches('ul, [role="listbox"]');
+  const pointed = oneLine(referenced(element, 'aria-labelledby').filter(node => node !== element).map(node => textOf(node, { skip })).join(' '));
+  if (pointed) return pointed;
+  const labels = oneLine([...(element.labels ?? [])].map(label => textOf(label, { skip })).join(' '));
+  return labels || oneLine(element.getAttribute('aria-label'));
+}
+
+/** Texts above and around a control, for forms that don't tie labels to controls. */
+function nearbyLabel(wrapper, first, isOption = () => false) {
+  for (const element of walk(wrapper)) {
+    if (element === first || inside(element, first) || (first.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING && !inside(first, element))) break;
+    if (inside(first, element) || isOption(element) || !element.matches(LABELISH)) continue;
+    const text = usable(oneLine(textOf(element)));
+    if (text) return text;
+  }
+  return usable(oneLine(textOf(wrapper, { stop: first, skip: isOption })));
+}
+
+/** For each control, the largest box that holds no other question. Its text belongs to that control alone. */
+function wrappers(groups) {
+  const owner = new Map();
+  groups.forEach((group, index) => {
+    for (const element of group.elements) {
+      for (const up of ancestors(element)) {
+        if (!owner.has(up)) owner.set(up, index);
+        else if (owner.get(up) !== index) owner.set(up, -1);
+      }
+    }
+  });
+  return groups.map((group, index) => {
+    let wrapper = group.elements.length > 1 ? common(group.elements) : parent(group.elements[0]);
+    for (const up of [...ancestors(wrapper ?? group.elements[0])]) {
+      if (owner.get(up) !== index || up.matches('form, main, body, html, [role="main"], [role="dialog"]') || up.textContent.length > 4000) break;
+      wrapper = up;
+    }
+    return wrapper;
+  });
+}
+
+function common(elements) {
+  for (const up of ancestors(elements[0])) if (elements.every(element => inside(element, up))) return up;
+  return document.body;
+}
+
+// --- Repeated blocks ("Work Experience 2") -------------------------------------------------------------------------------------
+
+const BLOCK = [['experience', /^(work |professional |relevant )?(experience|history|employment|employment history|job|position)\s*#?\s*(\d+)?$/i], ['education', /^(education|school|education history)\s*#?\s*(\d+)?$/i]];
+
+function sectionOf(element) {
+  const numbered = /^(school|degree|discipline|start|end|company|title|current)\b[\w-]*?--?(\d+)$/.exec(element.id ?? '');
+  if (numbered) return { kind: /^(company|title|current)/.test(numbered[1]) || /company/.test(element.id) ? 'experience' : 'education', index: +numbered[2] };
+  for (const up of [...ancestors(element)].slice(0, 14)) {
+    if (up.matches('form, body')) return undefined;
+    if (!up.matches('fieldset, section, [role="group"], [role="region"], [aria-labelledby], [data-automation-id*="workExperience" i], [data-automation-id*="education" i]')) continue;
+    const heading = referenced(up, 'aria-labelledby')[0] ?? up.querySelector(':scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > div > h3, :scope > div > h4');
+    const text = oneLine(heading ? textOf(heading) : up.getAttribute('aria-label'));
+    for (const [kind, pattern] of BLOCK) {
+      const match = pattern.exec(text);
+      if (match) return { kind, index: +(match[match.length - 1] ?? 0) - 1, block: up };
+    }
+  }
+  return undefined;
+}
+
+// --- Putting it together ------------------------------------------------------------------------------------------------------------
+
+const optionText = element => cleanLabel(ownLabel(element) || textOf(parent(element)) || element.value || '');
+
+function choiceGroups(list) {
+  const groups = new Map();
+  const names = {};
+  for (const { element } of list) if (element.name) names[element.type + element.name] = (names[element.type + element.name] ?? 0) + 1;
+  for (const { element, kind } of list) {
+    // Radio buttons belong together by name. Checkbox names are used in all sorts of ways, so there the box around them decides.
+    const byName = element.name && names[element.type + element.name] > 1 ? element.type + element.name + (element.form?.id ?? '') : null;
+    const box = [...ancestors(element)].slice(0, 6).find(up => {
+      if (!up.matches('fieldset, [role="group"], [role="radiogroup"], ul, ol, [data-field-path]')) return false;
+      const all = list.filter(other => inside(other.element, up)).map(other => optionText(other.element).length);
+      return all.length > 1 && all.reduce((sum, size) => sum + size) / all.length < 90;   // longer: separate statements
+    });
+    const key = (kind === 'radio' ? byName ?? box : box ?? byName) ?? element;
+    groups.set(key, [...(groups.get(key) ?? []), element]);
+  }
+  return [...groups.values()];
+}
+
+const required = (elements, wrapper, label) => elements.some(element => element.required || element.getAttribute('aria-required') === 'true')
+  || /[*✱]|\(required\)/i.test(label) || wrapper.getAttribute('aria-required') === 'true' || !!wrapper.querySelector('[aria-required="true"]')
+  || [...wrapper.querySelectorAll('label, legend, [class*="label" i], [class*="title" i]')].slice(0, 4)
+    .some(element => /required/i.test(element.className) || getComputedStyle(element, '::after').content.includes('*'));
+
+function partOf(element) {
+  const words = [element.getAttribute('aria-label'), element.placeholder, /dateSection(Month|Day|Year)/i.exec(element.getAttribute('data-automation-id') ?? '')?.[1]];
+  for (const [part, pattern] of Object.entries(PARTS)) if (words.some(word => pattern.test(plain(word)))) return part;
+  return undefined;
+}
+
+function errorNear(elements, wrapper) {
+  const pointed = elements.flatMap(element => (element.getAttribute('aria-invalid') === 'true' ? referenced(element, 'aria-errormessage').concat(referenced(element, 'aria-describedby')) : []));
+  const shown = [...pointed, ...wrapper.querySelectorAll('[role="alert"], [class*="error" i]:not(input):not(select):not(textarea), [data-automation-id="errorMessage"]')];
+  return oneLine(shown.filter(visible).map(element => textOf(element)).find(text => text && text.length < 200) ?? '');
+}
+
+/** The questions under root, in reading order. */
+export function scan(root = document) {
+  const list = controls(root);
+  const pairs = buttonPairs(root);
+  const inPair = element => pairs.some(([group]) => inside(element, group));
+  const choices = list.filter(({ element, kind }) => (kind === 'radio' || kind === 'checkbox') && !inPair(element));
+  const groups = [
+    ...list.filter(({ element, kind }) => kind !== 'radio' && kind !== 'checkbox' && !inPair(element)).map(({ element, kind }) => ({ kind, elements: [element] })),
+    ...choiceGroups(choices.filter(({ kind }) => kind === 'radio')).map(elements => ({ kind: 'radio', elements })),
+    ...choiceGroups(choices.filter(({ kind }) => kind === 'checkbox')).map(elements => ({ kind: 'checkboxes', elements })),
+    ...pairs.map(([, elements]) => ({ kind: 'buttons', elements })),
+  ].sort((a, b) => (a.elements[0].compareDocumentPosition(b.elements[0]) & Node.DOCUMENT_POSITION_PRECEDING ? 1 : -1));
+  const boxes = wrappers(groups);
+  const blocks = { experience: [], education: [] };
+  const seen = {};
+
+  return groups.map((group, index) => {
+    const { elements } = group;
+    let { kind } = group;
+    const wrapper = boxes[index], first = elements[0];
+    const field = { element: first, elements, wrapper };
+    let raw;
+    if (['radio', 'checkboxes', 'buttons'].includes(kind) && first.nodeName !== 'SELECT') {
+      const isOption = node => elements.some(element => node === element || [...(element.labels ?? [])].includes(node)) || (node.matches('label') && elements.some(element => inside(element, node)));
+      const box = elements.length > 1 ? common(elements) : parent(first);
+      const named = [box, ...ancestors(box)].slice(0, 5).filter(up => inside(up, wrapper))
+        .map(up => usable(up.matches('fieldset') && up.querySelector(':scope > legend') ? oneLine(textOf(up.querySelector(':scope > legend'))) : up.hasAttribute('aria-labelledby') || up.hasAttribute('aria-label') ? ownLabel(up) : null)).find(Boolean);
+      field.options = kind === 'buttons' ? elements.map(element => oneLine(element.textContent)) : elements.map(optionText);
+      raw = named ?? nearbyLabel(wrapper, first, isOption);
+      if (kind === 'checkboxes' && elements.length === 1 && (!raw || cleanLabel(raw) === field.options[0])) {
+        kind = 'checkbox';
+        raw = ownLabel(first) || textOf(wrapper);
+      }
+    } else {
+      field.part = partOf(first);
+      const own = field.part ? null : usable(ownLabel(first));
+      const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], fieldset') : null;
+      const outer = group && inside(group, wrapper) ? usable(ownLabel(group)) : null;
+      raw = (first.type === 'file' ? outer ?? nearbyLabel(wrapper, first) ?? own : own ?? outer ?? nearbyLabel(wrapper, first))
+        ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/[_\-[\].]+/g, ' ');
+      if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
+    }
+    field.kind = kind;
+    field.label = cleanLabel(raw).slice(0, 700);
+    const described = referenced(first, 'aria-describedby').map(node => textOf(node)).join(' ');
+    field.hint = oneLine([first.placeholder, described].filter(Boolean).join(' ')).slice(0, 400);
+    field.help = oneLine(textOf(wrapper, { skip: node => elements.some(element => node === element || inside(element, node) && node.matches('label')) })).slice(0, 900);
+    field.required = required(elements, wrapper, raw ?? '');
+    field.maxLength = first.maxLength > 0 ? first.maxLength : undefined;
+    field.error = errorNear(elements, wrapper);
+
+    const section = sectionOf(first);
+    if (section) {
+      const list = blocks[section.kind];
+      if (section.block && !list.includes(section.block)) list.push(section.block);
+      field.section = { kind: section.kind, index: section.index >= 0 ? section.index : Math.max(0, list.indexOf(section.block)) };
+    }
+    const month = /^(.*)\b(month|year|day)$/i.exec(field.label);
+    if (!field.part && month && field.section) { field.part = month[2].toLowerCase(); field.label = month[1].trim(); }
+
+    // A React form replaces its elements when it redraws, so fields are recognized by what they ask
+    const key = [field.kind, plain(field.label).slice(0, 160), field.part ?? '', field.section ? `${field.section.kind}${field.section.index}` : ''].join('|');
+    seen[key] = (seen[key] ?? 0) + 1;
+    field.key = seen[key] > 1 ? `${key}|${seen[key]}` : key;
+    return field;
+  }).filter(field => !TRAP.test(field.label) && !TRAP.test(field.element.name ?? '') && !/captcha/i.test(field.element.name ?? field.element.id) && !/beecatcher/i.test(field.element.getAttribute('data-automation-id') ?? ''));
+}
+
+/** What the field holds now, as text. Empty when unanswered. */
+export function current(field) {
+  const { element, elements, kind } = field;
+  if (kind === 'file') return element.files?.length ? [...element.files].map(file => file.name).join(', ') : '';
+  if (kind === 'checkbox') return isOn(element) ? 'checked' : '';
+  if (kind === 'select') return element.value === '' ? '' : real([oneLine(element.selectedOptions[0]?.textContent)])[0] ?? '';
+  if (element.nodeName === 'SELECT') return [...element.selectedOptions].map(option => oneLine(option.textContent)).join(', ');
+  if (['radio', 'checkboxes', 'buttons'].includes(kind)) return elements.map((option, index) => (isOn(option) ? field.options[index] : null)).filter(Boolean).join(', ');
+  if (kind === 'combobox') return chosen(field);
+  return oneLine(element.isContentEditable ? textOf(element) : element.value);
+}
+
+export function isOn(element) {
+  if (element.type === 'checkbox' || element.type === 'radio') return element.checked;
+  if (['aria-checked', 'aria-pressed', 'aria-selected'].some(name => element.getAttribute(name) === 'true')) return true;
+  return element.dataset.state === 'checked' || element.dataset.state === 'on' || /(^|[\s_-])(active|selected|checked)([\s_-]|$)/i.test(element.className);
+}
+
+/** The shown value of a custom dropdown: react-select, a listbox button, chips, or plain text in the input. */
+function chosen({ element, wrapper }) {
+  if (element.nodeName === 'BUTTON') {
+    const text = oneLine(element.textContent);
+    return GENERIC.test(text) ? '' : text;
+  }
+  const box = closest(element, '.select__control, [class*="-control"], [data-automation-id="multiSelectContainer"]') ?? wrapper;
+  const shown = [...box.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value__label" i], [data-automation-id="selectedItem"]')].map(node => oneLine(textOf(node))).filter(Boolean);
+  return shown.length ? shown.join(', ') : oneLine(element.value);
+}
+
+/** The field as plain data, for the side panel and for Claude. */
+export function describe(field) {
+  const { key, kind, label, hint, required, options, section, part, maxLength, error } = field;
+  return { key, kind, label, hint, required, options, section, part, maxLength, error, value: SENSITIVE.test(label) && kind === 'text' ? '' : current(field) };
+}
