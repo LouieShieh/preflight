@@ -1,0 +1,261 @@
+// Puts an answer into a control the way a person would, then checks that the page took it.
+
+import { closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible, all } from './dom.js';
+import { pick, pickSimilar, real } from './options.js';
+import { current, isOn } from './scan.js';
+import { plain } from './text.js';
+
+export class FillError extends Error {}
+
+// --- Events ------------------------------------------------------------------------------------------------------------------------
+
+function setValue(element, value) {
+  // React replaces the value property on the element, so go through the prototype's setter
+  const proto = element.nodeName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : element.nodeName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, value);
+}
+
+const fire = (element, type, Kind = Event, extra = {}) => element.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, composed: true, ...extra }));
+
+export function press(element) {
+  element.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const box = element.getBoundingClientRect();
+  const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, button: 0, view: window };
+  fire(element, 'pointerdown', PointerEvent, { ...at, buttons: 1, pointerType: 'mouse', isPrimary: true });
+  fire(element, 'mousedown', MouseEvent, { ...at, buttons: 1 });
+  element.focus?.({ preventScroll: true });
+  fire(element, 'pointerup', PointerEvent, { ...at, pointerType: 'mouse', isPrimary: true });
+  fire(element, 'mouseup', MouseEvent, at);
+  element.click();
+}
+
+/** Only Escape and the arrows are ever sent. Enter could submit the form. */
+function key(element, name) {
+  if (!['Escape', 'ArrowDown'].includes(name)) throw new Error(`refusing to press ${name}`);
+  for (const type of ['keydown', 'keyup']) fire(element, type, KeyboardEvent, { key: name, code: name });
+}
+
+function type(element, text) {
+  element.focus({ preventScroll: true });
+  if (element.isContentEditable) {
+    getSelection().selectAllChildren(element);
+    if (!document.execCommand('insertText', false, text)) element.textContent = text;
+  } else setValue(element, text);
+  fire(element, 'input', InputEvent, { inputType: 'insertText', data: text });
+}
+
+function leave(element) {
+  fire(element, 'change');
+  element.blur();
+  fire(element, 'focusout', FocusEvent);
+}
+
+// --- Text and dates ------------------------------------------------------------------------------------------------------------------
+
+const digits = text => String(text).replace(/\D/g, '');
+
+/** Pages reformat what is typed ("2405550100" becomes "(240) 555-0100"), so compare what is left of it. */
+function kept(element, wanted) {
+  const now = element.isContentEditable ? textOf(element) : element.value;
+  if (plain(now) === plain(wanted)) return true;
+  const [a, b] = [digits(now), digits(wanted)];
+  return b.length >= 4 && b.length >= wanted.length / 2 && (a.endsWith(b) || b.endsWith(a)) && a.length >= 4;
+}
+
+async function fillText(field, value) {
+  const { element } = field;
+  let text = String(value);
+  if (field.maxLength && text.length > field.maxLength) throw new FillError(`The answer has ${text.length} characters and the field allows ${field.maxLength}.`);
+  if (element.type === 'number') text = text.replace(/[^\d.-]/g, '');
+  type(element, text);
+  leave(element);
+  await sleep(30);
+  if (!kept(element, text)) {
+    // Masked inputs that react to single keys
+    type(element, '');
+    for (const letter of text) {
+      fire(element, 'keydown', KeyboardEvent, { key: letter });
+      type(element, (element.isContentEditable ? element.textContent : element.value) + letter);
+      fire(element, 'keyup', KeyboardEvent, { key: letter });
+    }
+    leave(element);
+    await sleep(30);
+  }
+  if (!kept(element, text)) throw new FillError('The page did not keep the text.');
+}
+
+// --- Choices ----------------------------------------------------------------------------------------------------------------------------
+
+async function fillSelect(field, choice) {
+  const { element } = field;
+  const wanted = plain(choice);
+  const option = [...element.options].find(option => plain(option.textContent) === wanted);
+  if (!option) throw new FillError(`There is no option "${choice}".`);
+  setValue(element, option.value);
+  fire(element, 'input');
+  leave(element);
+  await sleep(30);
+  if (plain(element.selectedOptions[0]?.textContent) !== wanted) throw new FillError('The page did not keep the choice.');
+}
+
+/** Click a radio button, checkbox or yes/no button until it is in the wanted state. */
+async function toggle(element, wanted) {
+  if (isOn(element) === wanted) return;
+  const targets = [element, ...(element.labels ?? []), parent(element)].filter(Boolean);
+  for (const target of targets.filter((target, index) => visible(target) || index === 0)) {
+    press(target);
+    await until(() => !element.isConnected || isOn(element) === wanted, 250, 25);
+    if (!element.isConnected || isOn(element) === wanted) return;
+  }
+  throw new FillError('The page did not take the click.');
+}
+
+async function fillChoices(field, choices) {
+  const wanted = new Set(choices.map(plain));
+  const known = field.options.map(plain);
+  for (const choice of wanted) if (!known.includes(choice)) throw new FillError(`There is no option "${choice}".`);
+  for (const [index, element] of field.elements.entries()) {
+    if (field.kind === 'checkboxes' || wanted.has(known[index])) await toggle(element, wanted.has(known[index]));
+  }
+}
+
+function fillMultiple(field, choices) {
+  const wanted = choices.map(plain);
+  for (const option of field.element.options) option.selected = wanted.includes(plain(option.textContent));
+  fire(field.element, 'input');
+  leave(field.element);
+}
+
+// --- Custom dropdowns ------------------------------------------------------------------------------------------------------------------------
+
+const OPTION = '[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"], .select__option, .dropdown-location, .pac-item, li[class*="option" i], div[class*="option" i]';
+const BUSY = /^(loading|searching|no (options|results|matches|location)|type to search|start typing)\b/i;
+
+/** The options on show for a dropdown. They are often attached to the end of the page, far from the control. */
+function shown(field, before) {
+  const { element } = field;
+  const lists = [...referenced(element, 'aria-controls'), ...referenced(element, 'aria-owns')];
+  let options = lists.flatMap(list => all(OPTION, list));
+  if (!options.length) options = all(OPTION).filter(option => !before.has(option));
+  options = options.filter(option => visible(option) && option.getAttribute('aria-disabled') !== 'true');
+  // A wrapper around the options can match as well; keep the innermost
+  return options.filter(option => !options.some(other => other !== option && inside(other, option))).filter(option => !BUSY.test(oneLine(option.textContent)));
+}
+
+function openTarget({ element }) {
+  return closest(element, '.select__control, [class*="-control"][class*="css-"], [data-automation-id="multiSelectContainer"]') ?? element;
+}
+
+async function open(field) {
+  const before = new Set(all(OPTION).filter(visible));
+  press(openTarget(field));
+  let options = await until(() => { const now = shown(field, before); return now.length ? now : null; }, 700);
+  if (!options && field.element.nodeName === 'INPUT') {
+    key(field.element, 'ArrowDown');
+    options = await until(() => { const now = shown(field, before); return now.length ? now : null; }, 500);
+  }
+  return { before, options: options ?? [] };
+}
+
+async function close(field) {
+  key(field.element, 'Escape');
+  field.element.blur();
+  await sleep(40);
+}
+
+const texts = options => options.map(option => oneLine(option.getAttribute('data-automation-label') ?? textOf(option)) || oneLine(option.getAttribute('aria-label')));
+
+/**
+ * Read the options of a closed dropdown by opening it. Long lists that only answer to typing return
+ * {searchable: true} instead, because the visible part is just a sample.
+ */
+export async function readOptions(field) {
+  const { options } = await open(field);
+  const found = texts(options);
+  await close(field);
+  return { options: found, searchable: field.element.nodeName === 'INPUT' && (found.length === 0 || found.length >= 60) };
+}
+
+/** Wait for the list to answer to what was typed: it changes, then stays the same for a moment. */
+async function results(field, before, old) {
+  const read = () => texts(shown(field, before)).join('\n');
+  await until(() => read() !== old, 2500);
+  for (let last = null, now = read(); last !== now; now = read()) { last = now; await sleep(180); }
+  return shown(field, before);
+}
+
+/** choose(texts) returns the text of the option to click, or null. */
+async function fillCombobox(field, { choose, search = [] }) {
+  const { element } = field;
+  let { before, options } = await open(field);
+  const first = texts(options).slice(0, 5).join(', ');
+  let choice = options.length ? choose(texts(options)) : null;
+  if (!choice && element.nodeName === 'INPUT') {
+    for (const text of search) {
+      const old = texts(shown(field, before)).join('\n');
+      type(element, text);
+      options = await results(field, before, old);
+      choice = options.length ? choose(texts(options)) : null;
+      if (choice) break;
+    }
+  }
+  if (!choice) {
+    const seen = first || texts(options).slice(0, 5).join(', ');
+    if (element.nodeName === 'INPUT') type(element, '');
+    await close(field);
+    throw new FillError(seen ? `None of the options fits (${seen}…).` : 'The list stayed empty.');
+  }
+  const option = options[texts(options).indexOf(choice)];
+  const inner = option.querySelector('[data-automation-id="promptOption"], input[type="radio"], input[type="checkbox"]');
+  press(inner && visible(inner) ? inner : option);
+  const took = await until(() => {
+    const now = plain(current(field));
+    return now && (now === plain(choice) || now.includes(plain(choice)) || plain(choice).includes(now) || !now.length);
+  }, 1200);
+  await close(field);
+  if (!took && !(field.element.isConnected && plain(current(field)))) throw new FillError('The page did not keep the choice.');
+}
+
+// --- Files ----------------------------------------------------------------------------------------------------------------------------------------
+
+function accepts(element, file) {
+  const allowed = (element.accept ?? '').toLowerCase().split(',').map(part => part.trim()).filter(Boolean);
+  if (!allowed.length) return true;
+  const extension = `.${file.name.split('.').pop().toLowerCase()}`;
+  return allowed.some(part => part === extension || part === file.type || part === '*/*' || (part.endsWith('/*') && file.type.startsWith(part.slice(0, -1))));
+}
+
+async function fillFile(field, file) {
+  const { element, wrapper } = field;
+  if (!accepts(element, file)) throw new FillError(`This field does not accept ${file.name} (${element.accept}).`);
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  element.files = transfer.files;
+  fire(element, 'input');
+  fire(element, 'change');
+  // Some pages take the file and empty the input; then its name shows up next to it
+  const stem = plain(file.name).slice(0, 20);
+  const took = await until(() => element.files?.[0]?.name === file.name || (wrapper.isConnected && plain(textOf(wrapper)).includes(stem)), 3000);
+  if (!took) throw new FillError('The page did not keep the file.');
+  await settled(300, 4000);
+}
+
+// --- Entry point -------------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Fill one field. value: text, {checked}, {choices: []}, {file: File}, or for a dropdown
+ * {choose: texts => text, search: [texts to type]}. Throws FillError when the page refuses.
+ */
+export async function fill(field, value) {
+  const { kind, element } = field;
+  if (kind === 'file') return fillFile(field, value.file);
+  if (kind === 'checkbox') return toggle(element, value.checked);
+  if (kind === 'checkboxes' && element.nodeName === 'SELECT') return fillMultiple(field, value.choices);
+  if (['radio', 'checkboxes', 'buttons'].includes(kind)) return fillChoices(field, value.choices);
+  if (kind === 'select') return fillSelect(field, value.choices[0]);
+  if (kind === 'combobox') return fillCombobox(field, value);
+  return fillText(field, value.text);
+}
+
+/** How to find the wanted text in a list that may word it differently. */
+export const like = wanted => options => pick(options, wanted) ?? pickSimilar(real(options), wanted);
