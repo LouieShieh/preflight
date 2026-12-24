@@ -30,6 +30,7 @@ function kindOf(element) {
   if (element.type === 'month') return 'date';
   if (['file', 'password', 'date'].includes(element.type)) return element.type;
   if (element.getAttribute('data-automation-id') === 'searchBox') return 'combobox';
+  if (parent(element)?.querySelector(':scope > .dropdown-container .dropdown-results')) return 'combobox';   // Lever's location
   if (element.getAttribute('aria-autocomplete') === 'list' || element.getAttribute('aria-haspopup') === 'listbox') return 'combobox';
   return 'text';
 }
@@ -75,7 +76,7 @@ function buttonPairs(root) {
 
 /** The label the page itself ties to a control. */
 function ownLabel(element) {
-  const skip = node => node === element || node.matches('ul, [role="listbox"]');
+  const skip = node => node === element || node.matches('ul, [role="listbox"], .dropdown-container');
   const pointed = oneLine(referenced(element, 'aria-labelledby').filter(node => node !== element).map(node => textOf(node, { skip })).join(' '));
   if (pointed) return pointed;
   const labels = oneLine([...(element.labels ?? [])].map(label => textOf(label, { skip })).join(' '));
@@ -99,6 +100,8 @@ function nearbyLabel(wrapper, first, isOption = () => false) {
   return usable(oneLine(textOf(wrapper, { stop: first, skip: isOption })));
 }
 
+const textLength = box => [...box.querySelectorAll('select')].reduce((left, list) => left - list.textContent.length, box.textContent.length);
+
 /** For each control, the largest box that holds no other question. Its text belongs to that control alone. */
 function wrappers(groups) {
   const owner = new Map();
@@ -113,7 +116,7 @@ function wrappers(groups) {
   return groups.map((group, index) => {
     let wrapper = group.elements.length > 1 ? common(group.elements) : parent(group.elements[0]);
     for (const up of [...ancestors(wrapper ?? group.elements[0])]) {
-      if (owner.get(up) !== index || up.matches('form, main, body, html, [role="main"], [role="dialog"]') || up.textContent.length > 4000) break;
+      if (owner.get(up) !== index || up.matches('form, main, body, html, [role="main"], [role="dialog"]') || textLength(up) > 4000) break;
       wrapper = up;
     }
     return wrapper;

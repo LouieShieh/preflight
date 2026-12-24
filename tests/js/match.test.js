@@ -107,12 +107,24 @@ test('sensitive questions', () => {
   assert.ok(!isSensitive({ label: 'Why do you want to join us?', kind: 'textarea' }));
 });
 
+test('questions that only the user can know the answer to', () => {
+  const text = label => classify({ label, kind: 'text' });
+  assert.equal(text('Has someone at Acme referred you for this role? If so, please include their name here:'), 'history.referrer');
+  assert.equal(text('Referred by'), 'history.referrer');
+  assert.equal(text('X'), 'links.other');
+  assert.equal(text('If you attended an on-campus or virtual event, which did you attend?'), 'follow_up');
+  assert.notEqual(text('Please provide the names of three references'), 'history.referrer');
+});
+
 test('a harmless question with sensitive choices', () => {
   const options = ['Yes, I have a disability, or have had one in the past', 'No, I do not have a disability', 'I do not want to answer'];
   const field = { label: 'Please check one of the boxes below:', kind: 'checkboxes', options };
   assert.equal(classify(field), 'eeo.disability');
   assert.ok(isSensitive(field));
   assert.ok(isSensitive({ label: 'Which applies to you?', kind: 'select', options: ['I am a U.S. citizen', 'Other'] }));
+  assert.ok(isSensitive({ label: 'Are you a Singapore permanent resident?', kind: 'radio', options: ['Yes', 'No'] }));
+  const schools = [...Array(60).keys()].map(n => `University ${n}`).concat('Hispanic-American College', 'Veterans College');
+  assert.ok(!isSensitive({ label: 'Which one did you attend?', kind: 'select', options: schools }));
 });
 
 test('the helper refuses the same questions', async () => {

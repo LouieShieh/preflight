@@ -23,7 +23,7 @@ export const RULES = [
   rule('docs.resume_text', /^(paste |enter )?(your )?(resume|résumé|cv)( ?\/ ?cv)?( text)?$/, { kinds: ['textarea'] }),
 
   // --- Follow-ups to the question above, which only make sense together with it ---------------------------------------
-  rule('follow_up', /^\(?(if|for) (yes|no|so|not|other|others|applicable|you (answered|selected|chose|responded|said|checked|heard|learned|were referred|are a relative)|answered|selected|the above|any|referred|your \w+ is not listed|["'(])|^if .{0,40}\b(other|yes|no)\b.{0,20}(,|please|:|above|to )|^please (specify|explain|elaborate|provide (additional|more|any additional) (detail|context|information))|answer(ed)? above|previous question|^other,? please|^details?$|in more details?$|\(for source\)$|\(if different\b/, { kinds: TEXT }),
+  rule('follow_up', /^\(?(if|for) (yes|no|so|not|other|others|applicable|you (answered|selected|chose|responded|said|checked|heard|learned|attended|were referred|are a relative)|answered|selected|the above|any|referred|your \w+ is not listed|["'(])|^if .{0,40}\b(other|yes|no)\b.{0,20}(,|please|:|above|to )|^please (specify|explain|elaborate|provide (additional|more|any additional) (detail|context|information))|answer(ed)? above|previous question|^other,? please|^details?$|in more details?$|\(for source\)$|\(if different\b/, { kinds: TEXT }),
 
   // --- Agreements and signatures ---------------------------------------------------------------------------------------
   rule('consent.sms', /\bsms\b|(text messag\w*|\btexts\b).*(consent|agree|receiv|opt|recruit|interview|update)|(consent|agree|receiv|opt)\w*.*text messag/, { not: /verification code/ }),
@@ -67,6 +67,7 @@ export const RULES = [
   rule('history.applied_before', /(previously|ever|before|already|last \d+|within the (last|past))\b.*\bappl(y|ied)\b|\bappl(y|ied)\b.*(before|previously|in the past|(past|last) \d+)/),
   rule('history.source', /how (did|have|do) you (first |initially )?(hear|learn|find|come across|discover)|where did you (first )?(hear|find|learn|see)|(referral|application|candidate|recruit\w*) source|^source$|heard about us/, { not: /in more detail|please (explain|elaborate)|who (referred|told)|find (the|this) (interview|process)/ }),
   rule('history.referred', /\breferr(ed|al)\b/, { kinds: CHOICE }),
+  rule('history.referrer', /\b(who|name|someone|anyone|employee|person)\b.*\brefer(red|ral|rer|ring)?\b|\brefer(red|ral|rer)\b.*\b(by|name|who)\b/, { kinds: TEXT }),
   rule('history.worked_here', /(have|did|were|are) you\b.*\b(ever|previously|previous|former|formerly|now|currently|before|past)\b.*\b(work(ed)?|employ(ed|ee)|intern(ed)?|contractor)\b|(have|did) you (ever )?work(ed)? (for|at)\b|^(previous|former|current) (?!or most)\w* ?employee$/, { kinds: CHOICE, not: /know |experience|years|skill|project|remote|shift|\bteam\b|authori|require|language|tools?|part[- ]time|enrolled|student|reside|leadership|phd|client|completed|program/ }),
 
   // --- Availability ------------------------------------------------------------------------------------------------------
@@ -97,7 +98,7 @@ export const RULES = [
   rule('links.all', /linked ?in.*(git ?hub|website|scholar|portfolio)|(git ?hub|website|scholar|portfolio).*linked ?in|^(relevant |other |any )*(links|urls)$/, { kinds: ['textarea'] }),
   rule('links.linkedin', /linked ?in/, { not: /how did you|hear|found/, short: false }),
   rule('links.github', /git ?hub|git ?lab|bitbucket/, { kinds: ['text'], not: /proud|describe|example|share code/ }),
-  rule('links.other', /twitter|\bx\.com|facebook|instagram|stack ?overflow|kaggle|dribbble|behance|google scholar|leetcode|hugging ?face|tiktok|youtube/, { short: true, kinds: ['text'] }),
+  rule('links.other', /twitter|^x$|\bx\.com|\bx (handle|profile|account)|facebook|instagram|stack ?overflow|kaggle|dribbble|behance|google scholar|leetcode|hugging ?face|tiktok|youtube/, { short: true, kinds: ['text'] }),
   rule('links.website', /^(what is your |personal |your |portfolio |professional |online )*(web ?site|portfolio|web ?page|blog|url|link)s?\b.{0,40}$|portfolio (url|link|website)|personal (site|url|page|website)/, { kinds: ['text'], not: /password|company|uid|hear/ }),
 
   // --- Education ---------------------------------------------------------------------------------------------------------------
@@ -169,9 +170,12 @@ export function classify(field) {
   return fromOptions(field.options);
 }
 
+/** A list of all universities or countries contains any word, so only short lists say what a question is about. */
+const shortList = options => (options?.length <= 40 ? options : []);
+
 /** "Please check one of the boxes below" says nothing. The boxes do. */
 function fromOptions(options) {
-  const text = (options ?? []).map(plain).join('\n');
+  const text = shortList(options).map(plain).join('\n');
   if (/\bdisabilit/.test(text)) return 'eeo.disability';
   if (/\bveteran/.test(text)) return 'eeo.veteran';
   if (/hispanic|african american|pacific islander/.test(text)) return 'eeo.race';
@@ -180,11 +184,11 @@ function fromOptions(options) {
 }
 
 /** Questions Claude must never answer: a blank here goes to the user. Keep in step with SENSITIVE in writer.py. */
-export const SENSITIVE = /\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|citizen|nationalit|immigration|\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|pronoun|veteran|disabilit|non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)/i;
+export const SENSITIVE = /\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|permanent residen|green card|(work|residence) (permit|pass)|citizen|nationalit|immigration|\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|pronoun|veteran|disabilit|non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)/i;
 
 export function isSensitive(field) {
   const key = classify(field);
-  return SENSITIVE.test([field.label, ...(field.options ?? [])].join('\n')) || /^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government|relatives)$/.test(key ?? '');
+  return SENSITIVE.test([field.label, ...shortList(field.options)].join('\n')) || /^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government|relatives)$/.test(key ?? '');
 }
 
 /** Employers who ask for answers written without AI. Matching text turns drafting off for that page. */

@@ -21,10 +21,18 @@ JOB_TEXT = 14_000  # characters of a posting that are sent
 # Questions with legal weight. They are answered from the profile or by you, never by a model.
 SENSITIVE = re.compile(
     r"\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|"
-    r"sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|citizen|nationalit|immigration|"
+    r"sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|"
+    r"permanent residen|green card|(work|residence) (permit|pass)|citizen|nationalit|immigration|"
     r"\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|"
     r"\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|pronoun|veteran|disabilit|"
     r"non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)", re.I)
+
+
+def sensitive(question):
+    """Short lists of choices count as well. A list of all universities contains any word, so long ones don't."""
+    options = question.get("options") or []
+    return bool(SENSITIVE.search("\n".join([question["question"], *(options if len(options) <= 40 else [])])))
+
 
 SYSTEM = """\
 You fill in the open questions of a job application for one candidate. Write as the candidate, in the first person.
@@ -166,7 +174,7 @@ class Assistant:
     def answer(self, job, questions):
         """questions: [{id, question, hint, options, multiple, max, multiline, instruction, previous}]."""
         results = {q["id"]: {"id": q["id"], "status": "needs_user", "note": "Preflight never guesses this one"}
-                   for q in questions if SENSITIVE.search("\n".join([q["question"], *(q.get("options") or [])]))}
+                   for q in questions if sensitive(q)}
         open_questions = [q for q in questions if q["id"] not in results]
         if not open_questions:
             return list(results.values())
