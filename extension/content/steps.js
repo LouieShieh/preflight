@@ -1,0 +1,108 @@
+// Where are we in the application, and which button leads on?
+
+import { all, closest, oneLine, textOf, visible } from './dom.js';
+import { buttonText, isFinal } from './guard.js';
+import { plain } from './text.js';
+
+const NEXT = /^(next|next (step|page|section)|save and next|next: .+)$/;
+// These words can also send the application, so they count only when the page shows that more steps follow
+const MAYBE_NEXT = /^(continue|save and continue|save continue|proceed|continue to .{2,40}|next .{2,40}|review|review (my |your )?application|save and review)$/;
+const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|taleo|oraclecloud|smartrecruiters|avature|ultipro|dayforcehcm)\.(com|net|eu)$/;
+const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], [role="button"]';
+const DONE = /thank(s| you)( so much| very much)? for (applying|submitting|your (job )?(application|submission|interest))|application (has been |was |is )?(successfully )?(submitted|received|sent|complete)\b|(received|submitted) your application|successfully applied|already applied (for|to) this/i;
+const CHALLENGE = 'iframe[src*="hcaptcha.com"], iframe[src*="recaptcha/"], iframe[src*="challenges.cloudflare.com"], iframe[src*="arkoselabs"], iframe[src*="captcha-delivery"], [class*="cf-turnstile"], #px-captcha';
+const BLOCKED = /verify(ing)? (that )?you('| a)re (a )?human|checking your browser|just a moment|are you a robot|unusual (traffic|activity)|press (and|&) hold/i;
+const VERIFY = /verification (code|link|email)|verify your (e-?mail|account|identity)|one[- ]time (pass)?code|(enter|type) the (\d-digit )?code|(check|sent (you )?an? .{0,40}(to|in)) your (e-?mail|inbox)|activate your account|confirm your e-?mail/i;
+
+export const pageText = () => (document.body?.innerText ?? '').slice(0, 40_000);
+
+export function clickable(root = document) {
+  return all(CLICKABLE, root).filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true' && visible(button) && !closest(button, '[data-preflight]'));
+}
+
+export const byId = id => all(`[data-automation-id="${id}"]`).find(visible) ?? null;
+
+/** {index, total, name} of the current step, as far as the page tells. */
+export function progress() {
+  const active = byId('progressBarActiveStep') ?? all('[aria-current="step"], [aria-current="true"][class*="step" i]').find(visible);
+  const text = oneLine(active ? textOf(active) : '');
+  const near = /\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(text) ?? /\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(pageText());
+  if (!active && !near) return null;
+  let [index, total] = near ? [+near[1], +near[2]] : [0, 0];
+  if (!near) {
+    const steps = [...(active.parentElement?.children ?? [])].filter(item => item.nodeName === active.nodeName);
+    if (steps.length > 1) [index, total] = [steps.indexOf(active) + 1, steps.length];
+  }
+  return { index, total, name: oneLine(text.replace(/^.*?\bstep\s+\d+\s*(of|\/)\s*\d+/i, '').replace(/^\d+[.)]?\s*/, '')) };
+}
+
+/** The button that leads on: {button, text, final, sure}. final: only the user may press it. */
+export function nextButton(host = location.hostname) {
+  const where = progress();
+  const last = !!where && ((where.total > 1 && where.index === where.total) || /^(review|submit|summary|confirm)/i.test(where.name));
+  const footer = byId('pageFooterNextButton') ?? byId('bottom-navigation-next-button');
+  const buttons = footer ? [footer] : clickable().filter(button => !closest(button, 'header, nav, footer, [role="navigation"]') || isFinal(button));
+  const describe = (button, sure) => ({ button, text: buttonText(button), final: isFinal(button) || last, sure });
+  const next = buttons.find(button => NEXT.test(plain(buttonText(button))));
+  if (next) return describe(next, true);
+  const maybe = buttons.find(button => MAYBE_NEXT.test(plain(buttonText(button)).replace(/ & /g, ' and ')));
+  if (maybe) return describe(maybe, (!!where && where.total > 1) || MULTI_STEP.test(host));
+  const final = buttons.filter(isFinal).at(-1);
+  return final ? describe(final, true) : null;
+}
+
+/** On a job page without a form: the button that opens it. "Apply Manually" wins over importing from somewhere. */
+export function applyButton() {
+  const manual = byId('applyManually');
+  if (manual) return manual;
+  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job)?$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
+  return buttons.find(button => /manually/i.test(buttonText(button))) ?? buttons[0] ?? null;
+}
+
+export function botCheck() {
+  return all(CHALLENGE).some(visible);
+}
+
+/** What kind of page is this? job, signin, signup, verify, blocked, form, review, done or other. */
+export function pageKind(fields) {
+  const text = pageText();
+  const passwords = fields.filter(field => field.kind === 'password').length;
+  if (passwords) {
+    const create = clickable().some(button => /^(create( an| my)? account|sign up|register|create( your)? (login|profile))$/.test(plain(buttonText(button))) && button.nodeName !== 'A');
+    return passwords > 1 || (create && !clickable().some(button => button.nodeName !== 'A' && /^(sign|log) ?in$/.test(plain(buttonText(button))))) ? 'signup' : 'signin';
+  }
+  if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
+  if (fields.length <= 6 && VERIFY.test(text) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
+  if (fields.length <= 1 && DONE.test(text) && !applyButton()) return 'done';
+  if (byId('applyManually')) return 'job';
+  if (fields.length > 1) return 'form';
+  const next = nextButton();
+  if (fields.length === 1) return applyButton() && !next?.sure ? 'job' : 'form';
+  if (next?.final && !applyButton()) return 'review';
+  if (applyButton()) return 'job';
+  return next?.sure ? 'form' : 'other';
+}
+
+/** Messages the page shows after a step was refused. */
+export function pageErrors() {
+  const found = all('[data-automation-id="errorBanner"], [data-automation-id="errorMessage"], [role="alert"], .error-message, .form-error, [class*="errorMessage" i]').filter(visible)
+    .map(element => oneLine(textOf(element))).filter(text => text.length > 3 && text.length < 400);
+  return [...new Set(found)].slice(0, 5);
+}
+
+/** The buttons that add another entry to the experience or education list: [{kind, button, blocks}] */
+export function adders() {
+  const found = [];
+  for (const button of clickable()) {
+    const text = plain(buttonText(button));
+    if (!/^(\+ ?)?add\b/.test(text) || text.length > 40) continue;
+    let kind = /education|school/.test(text) ? 'education' : /experience|employment|job|position/.test(text) ? 'experience' : null;
+    if (!kind && /^(\+ ?)?add( another| more)?$/.test(text)) {
+      const box = closest(button, '[role="group"], section, fieldset, [class*="education" i], [class*="experience" i], [class*="employment" i]');
+      const heading = plain(textOf(box?.querySelector('h2, h3, h4, legend') ?? box ?? button).slice(0, 60));
+      kind = /^(education|school)/.test(heading) ? 'education' : /^(work |professional )?(experience|history|employment)/.test(heading) ? 'experience' : null;
+    }
+    if (kind && !found.some(item => item.kind === kind)) found.push({ kind, button });
+  }
+  return found;
+}

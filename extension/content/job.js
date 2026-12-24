@@ -1,0 +1,74 @@
+// Which job is this? Company, title, place and the text of the posting, for the answers and the cover letter.
+
+import { oneLine, textOf } from './dom.js';
+
+const LIMIT = 20_000;
+const strip = html => {
+  const page = new DOMParser().parseFromString(html ?? '', 'text/html');
+  for (const item of page.querySelectorAll('br, p, li, div, h1, h2, h3, h4')) item.append('\n');
+  return page.body.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+};
+const titleCase = text => text.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
+const first = (root, ...selectors) => { for (const selector of selectors) { const found = root.querySelector(selector); const text = found && oneLine(found.content ?? textOf(found)); if (text) return text; } return ''; };
+
+/** schema.org JobPosting, which most job pages carry for search engines. */
+export function fromLinkedData(root) {
+  for (const script of root.querySelectorAll('script[type="application/ld+json"]')) {
+    let data;
+    try { data = JSON.parse(script.textContent); } catch { continue; }
+    const posting = [data, data?.['@graph']].flat(2).find(item => item?.['@type'] === 'JobPosting');
+    if (!posting) continue;
+    const places = [posting.jobLocation].flat().filter(Boolean).map(({ address = {} }) => [address.addressLocality, address.addressRegion, address.addressCountry?.name ?? address.addressCountry].filter(Boolean).join(', '));
+    return { company: oneLine(posting.hiringOrganization?.name), title: oneLine(posting.title), location: [...new Set(places)].join('; '), text: strip(posting.description) };
+  }
+  return null;
+}
+
+async function page(url) {
+  const reply = await fetch(url, { credentials: 'same-origin' });
+  if (!reply.ok) throw new Error(`${reply.status} for ${url}`);
+  return new DOMParser().parseFromString(await reply.text(), 'text/html');
+}
+
+const SITES = [
+  { ats: 'Workday', host: /myworkday(jobs|site)\.com$/, async read() {
+    // tenant.wd5.myworkdayjobs.com/en-US/Site/job/Place/Title_R123/apply/applyManually
+    const match = /^(?:\/recruiting\/([^/]+))?(?:\/[a-z]{2}-[A-Z]{2})?\/([^/]+)\/(?:job|details)\/(.+?)(?:\/apply.*)?$/.exec(location.pathname);
+    if (!match) return null;
+    const tenant = match[1] ?? location.hostname.split('.')[0];
+    const reply = await fetch(`/wday/cxs/${tenant}/${match[2]}/job/${match[3]}`, { headers: { accept: 'application/json' } });
+    const { jobPostingInfo: job, hiringOrganization } = await reply.json();
+    return { company: oneLine(hiringOrganization?.name?.replace(/^\d+\s+/, '')) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '), text: strip(job.jobDescription) };
+  } },
+  { ats: 'Greenhouse', host: /greenhouse\.io$/, read() {
+    const about = /^Job Application for (.+) at (.+)$/.exec(oneLine(document.title));
+    return { company: about?.[2] ?? titleCase(new URLSearchParams(location.search).get('for') ?? location.pathname.split('/')[1]), title: about?.[1] ?? first(document, 'h1'), location: first(document, '.job__location', '.location'), text: first(document, '.job__description', '#content') };
+  } },
+  { ats: 'Lever', host: /lever\.co$/, async read() {
+    const posting = /\/apply\/?$/.test(location.pathname) ? await page(location.pathname.replace(/\/apply\/?$/, '')) : document;
+    return fromLinkedData(posting) ?? { title: first(document, '.posting-headline h2', '.posting-header h2'), location: first(document, '.posting-categories .location') };
+  } },
+  { ats: 'Ashby', host: /ashbyhq\.com$/, async read() { return fromLinkedData(document) ?? fromLinkedData(await page(location.pathname.replace(/\/application\/?$/, ''))); } },
+  { ats: 'iCIMS', host: /icims\.com$/ }, { ats: 'SmartRecruiters', host: /smartrecruiters\.com$/ }, { ats: 'Workable', host: /workable\.com$/ }, { ats: 'Oracle', host: /oraclecloud\.com$/ },
+  { ats: 'SuccessFactors', host: /successfactors\.(com|eu)$/ }, { ats: 'Taleo', host: /taleo\.net$/ }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
+  { ats: 'Jobvite', host: /jobvite\.com$/ }, { ats: 'JazzHR', host: /applytojob\.com$/ }, { ats: 'Recruitee', host: /recruitee\.com$/ }, { ats: 'Teamtailor', host: /teamtailor\.com$/ }, { ats: 'Breezy', host: /breezy\.hr$/ },
+];
+
+/** Everything the page knows about the job. Never fails: what is missing stays empty for the user to fill in. */
+export async function readJob(known = {}) {
+  const site = SITES.find(({ host }) => host.test(location.hostname));
+  let found = null;
+  try { found = await site?.read?.(); } catch { /* the site changed; use what is on the page */ }
+  found ??= fromLinkedData(document) ?? {};
+  // Hosted job boards put the company first: company.example.com or example.com/company
+  const labels = location.hostname.split('.');
+  const guess = site ? (labels.length > 2 && !/^(www|jobs|careers|apply|app|boards?|job-boards|hire)$/.test(labels[0]) ? labels[0] : location.pathname.split('/')[1] ?? '') : labels.at(-2) ?? '';
+  const job = {
+    url: location.href, ats: site?.ats ?? location.hostname.replace(/^www\./, ''),
+    company: found.company || first(document, 'meta[property="og:site_name"]') || titleCase(guess),
+    title: found.title || first(document, 'h1', 'meta[property="og:title"]') || oneLine(document.title), location: found.location ?? '',
+    text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body)).slice(0, LIMIT),
+  };
+  // Later steps know less than the first page did, so earlier findings win unless they were empty
+  return { ...job, ...Object.fromEntries(Object.entries(known).filter(([, value]) => value)), text: (known.text?.length ?? 0) > 400 ? known.text : job.text };
+}
