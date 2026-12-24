@@ -31,6 +31,8 @@ export const routes = {
   '/cover': () => wrap('Intern at Acme', `<h1>Intern</h1><p>Sort parcels.</p><div id="box"><button onclick="window.pressed = 1; box.innerHTML = document.getElementById('form').innerHTML">Submit Application</button></div><template id="form"><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit Application</button></form></template>`),
   '/account': () => wrap('Careers', account),
   '/restless': () => wrap('Apply', `<form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit</button></form><script>document.getElementById('email').onchange = () => location.reload();</script>`),
+  '/circle': () => wrap('Intern at Acme', '<h1>Intern</h1><p>Sort parcels.</p><a href="/circle/apply">Apply now</a>'),
+  '/circle/apply': () => '<script>location.replace("/circle")</script>',
   '/wall': () => wrap('Just a moment...', '<p>Verifying you are human. This may take a few seconds.</p>'),
 };
 /** A site with accounts. /account?verify wants the e-mail address confirmed before the first sign-in. */

@@ -87,6 +87,12 @@ describe('getting around', () => {
     assert.equal(label(await world.rest(page, ['ready']), 'Full name').value, 'Ada Lovelace');
   });
 
+  test('does not go round in circles when Apply leads back to the posting', async () => {
+    const page = await world.open(world.url('acme.eightfold.ai', '/circle'));
+    await world.start(page);
+    assert.match((await world.rest(page)).message, /Apply now led back to this page/);
+  });
+
   test('gives up on a page that keeps reloading', async () => {
     const page = await world.open(world.url('jobs.lever.co', '/restless'));
     await world.start(page);

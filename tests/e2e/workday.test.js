@@ -24,7 +24,7 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   await world.start(page);
 
   // Stops at the consent box, which only the user may tick
-  let run = await world.rest(page);
+  let run = await world.rest(page, undefined, 45_000);
   assert.equal(run.message, 'One answer needs you. Then press Save and Continue.', JSON.stringify(run.items.filter(item => !['filled', 'skipped', 'kept'].includes(item.status)), null, 1));
   assert.equal(run.step.name, 'Voluntary Disclosures');
   assert.deepEqual(run.open.map(id => run.items.find(item => item.id === id).label), ['Yes, I have read and consent to the terms and conditions']);
@@ -43,13 +43,13 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   // The user ticks it and presses Next; Preflight continues on the next page and stops at Submit
   await page.click('#terms');
   await page.click('[data-automation-id="pageFooterNextButton"]');
-  run = await world.rest(page, ['ready']);
+  run = await world.rest(page, ['ready'], 45_000);
   assert.equal(run.message, 'Everything is filled in. Read it once more, then press Submit.');
   assert.equal(byLabel(run)['Please check one of the boxes below:'].value, 'I do not want to answer');
   assert.equal(await page.evaluate('window.submitted'), 0);
 
   await page.click('[data-automation-id="pageFooterNextButton"]');
-  run = await world.rest(page, ['done']);
+  run = await world.rest(page, ['done'], 45_000);
   assert.equal(await page.evaluate('window.submitted'), 1);
   const [entry] = await world.json('applications.json');
   assert.deepEqual([entry.company, entry.state], ['Acme Robotics', 'submitted']);

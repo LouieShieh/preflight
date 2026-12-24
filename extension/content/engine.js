@@ -138,7 +138,11 @@ export class Engine {
   async openForm() {
     const button = applyButton();
     if (!button) return this.say('needs_you', 'I could not find the Apply button. Press it, and Preflight goes on.', { opening: true });
-    this.say('working', 'Opening the application', { opening: true, leaving: true });
+    // A site that can't open its form may lead back here again and again
+    const presses = (this.tries.opened?.[location.href] ?? 0) + 1;
+    if (presses > 2) return this.say('needs_you', `${buttonText(button)} led back to this page. Press it yourself, and Preflight goes on.`, { opening: true });
+    this.tries = { ...this.tries, opened: { ...this.tries.opened, [location.href]: presses } };
+    this.say('working', 'Opening the application', { opening: true, leaving: true, tries: this.tries });
     const before = this.signature(scan());
     press(button, { opensForm: true });
     await until(() => this.signature(scan()) !== before, 8000, 150);
