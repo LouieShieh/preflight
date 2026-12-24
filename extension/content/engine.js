@@ -20,9 +20,12 @@ const today = () => { const now = new Date(); return `${now.getFullYear()}-${Str
 const ours = new WeakMap();   // field -> what an earlier run on this page put there
 
 export class Engine {
-  /** call(method, params) asks the helper; report(patch) shows progress. saved: what an earlier page of this run left behind. */
-  constructor({ call, report, saved }) {
-    Object.assign(this, { call, report, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
+  /**
+   * call(method, params) asks the helper; report(patch) shows progress. saved: what an earlier page of this run left behind.
+   * late: this script came to the page only now, so it can't know what the user has typed before.
+   */
+  constructor({ call, report, saved, late = false }) {
+    Object.assign(this, { call, report, late, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
     this.tries = saved.tries ?? {};   // sign-ins and sign-ups of this run
     this.touched = touched;
     this.lists = new Map();
@@ -41,7 +44,7 @@ export class Engine {
     try {
       this.profile = await this.call('profile.get');
       this.settings = this.profile.settings;
-      if (!this.items.size) this.respectExisting();
+      if (!this.items.size && this.late) this.respectExisting();
       let seen = null;
       while (!this.stopped) {
         await settled();
@@ -368,6 +371,7 @@ export class Engine {
     const next = nextButton();
     const count = open.length === 1 ? 'One answer needs' : `${open.length} answers need`;
     if (open.length) return this.say('needs_you', `${count} you. ${next?.final === false ? `Then press ${next.text}.` : ''}`.trim(), { open: open.map(({ item }) => item.id) });
+    if (!next && !scan().length) return this.say('needs_you', 'The form is gone from this page. Reload it, and Preflight fills it in again.');
     if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
     if (next.final) {
       await this.call('application.record', { job: this.brief(), state: 'ready' });

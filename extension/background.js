@@ -90,7 +90,8 @@ const actions = {
     await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content/loader.js'] }).catch(() => {});
     for (let tries = 0; tries < 15; tries++) {
       const best = await bestFrame(tabId);
-      if (best) {
+      // The frame with the form may still be loading
+      if (best && (best.kind !== 'other' || tries > 8)) {
         await change(tabId, run => run && { ...run, frameId: best.frameId });
         await ask(tabId, best.frameId, 'start', { saved: {} });
         return null;

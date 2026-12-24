@@ -6,6 +6,7 @@ import { pageKind } from './steps.js';
 import { Engine } from './engine.js';
 
 let engine = null;
+const loaded = Date.now();
 
 export class HelperError extends Error {
   constructor({ code, message }) { super(message); this.code = code; }
@@ -36,7 +37,7 @@ const commands = {
   },
   start({ saved }) {
     engine?.stop();
-    engine = new Engine({ saved, report: reporter(), call: (method, params = {}) => send({ type: 'call', method, params }) });
+    engine = new Engine({ saved, late: Date.now() - loaded < 1500, report: reporter(), call: (method, params = {}) => send({ type: 'call', method, params }) });
     engine.start().catch(error => send({ type: 'report', patch: { phase: 'needs_you', message: `Preflight stopped: ${error.message}`, problem: error.code ?? 'error' } }));
   },
   stop() { engine?.stop(); engine = null; },
