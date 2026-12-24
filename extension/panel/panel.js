@@ -74,7 +74,7 @@ function question(item) {
 
 function draft(item) {
   const box = answerBox(item, item.value);
-  const wish = h('input', { placeholder: 'What should change? For example: shorter, mention the robot arm', 'aria-label': 'What should change' });
+  const wish = h('input', { placeholder: 'What should change? e.g. shorter', 'aria-label': 'What should change' });
   return h('div.item', h('p.label', item.label), box,
     item.problems?.map(text => h('p.small.warn', `Please check: ${text}`)),
     h('div.row', button('button', 'Save my changes', async () => { await page('put', { id: item.id, value: box.value, remember: true }); drafts.delete(item.id); }), button('button.plain', 'Show on page', () => page('show', { id: item.id }))),
