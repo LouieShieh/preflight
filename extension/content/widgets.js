@@ -226,7 +226,7 @@ async function fillCombobox(field, { choose, search = [] }) {
 // --- Files ----------------------------------------------------------------------------------------------------------------------------------------
 
 function accepts(element, file) {
-  const allowed = (element.accept ?? '').toLowerCase().split(',').map(part => part.trim()).filter(Boolean);
+  const allowed = (element.accept ?? '').toLowerCase().split(',').map(part => part.trim()).filter(Boolean).map(part => (/^\w+$/.test(part) ? `.${part}` : part));   // some write "pdf" for ".pdf"
   if (!allowed.length) return true;
   const extension = `.${file.name.split('.').pop().toLowerCase()}`;
   return allowed.some(part => part === extension || part === file.type || part === '*/*' || (part.endsWith('/*') && file.type.startsWith(part.slice(0, -1))));

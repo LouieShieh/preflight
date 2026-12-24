@@ -45,6 +45,12 @@ function reachable(element, kind) {
   return labels.some(visible) || (!labels.length && !!parent(element) && visible(parent(element)));
 }
 
+/** Jobvite keeps its file inputs in menus at the end of the page, in the order of the buttons that open them. */
+function menuButton(input) {
+  if (!closest(input, '.jv-add-attachment')) return null;
+  return document.querySelectorAll('button[jv-add-attachment]')[[...document.querySelectorAll('.jv-add-attachment input[type="file"]')].indexOf(input)] ?? null;
+}
+
 function controls(root) {
   const found = [];
   for (const element of all(CONTROL, root)) {
@@ -55,7 +61,8 @@ function controls(root) {
     if (kind !== 'radio' && kind !== 'checkbox' && kind !== 'file' && element.getAttribute('aria-hidden') === 'true') continue;
     if (closest(element, NOT_THE_FORM) || !reachable(element, kind)) continue;
     if (element.nodeName !== 'INPUT' && found.some(({ element: other }) => other !== element && inside(other, element))) continue;
-    if (['radio', 'checkbox'].includes(kind) && element.nodeName !== 'INPUT' && [...element.querySelectorAll('input')].some(input => input.type === kind && reachable(input, kind))) continue;
+    // A drawn checkbox with the real one inside it, or next to it in the same label
+    if (['radio', 'checkbox'].includes(kind) && element.nodeName !== 'INPUT' && [...(closest(element, 'label') ?? element).querySelectorAll('input')].some(input => input.type === kind && reachable(input, kind))) continue;
     if (kind === 'combobox' && element.nodeName !== 'INPUT' && element.querySelector('input:not([type="hidden"])')) continue;
     found.push({ element, kind });
   }
@@ -153,6 +160,9 @@ function sectionOf(element) {
   const numbered = /^(school|degree|discipline|start|end|company|title|current)\b[\w-]*?--?(\d+)$/.exec(element.id ?? '');
   if (numbered) return { kind: /^(company|title|current)/.test(numbered[1]) || /company/.test(element.id) ? 'experience' : 'education', index: +numbered[2] };
   for (const up of [...ancestors(element)].slice(0, 14)) {
+    // <form id="workHistory-1">, one for each job
+    const record = /^(work-?history|work-?experience|employment(-?history)?|education(-?history)?)[-_]?(\d+)$/i.exec(up.id ?? '');
+    if (record) return { kind: /^education/i.test(record[1]) ? 'education' : 'experience', index: -1, block: up };
     if (up.matches('form, body')) return undefined;
     if (!up.matches('fieldset, section, [role="group"], [role="region"], [aria-labelledby], [data-automation-id*="workExperience" i], [data-automation-id*="education" i]')) continue;
     const heading = referenced(up, 'aria-labelledby')[0] ?? up.querySelector(':scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > div > h3, :scope > div > h4');
@@ -270,7 +280,8 @@ export function scan(root = document) {
       // "Month" alone says little: its label is that of the box around month and year
       const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], [role="group"][aria-label], fieldset') : null;
       const outer = group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
-      raw = (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
+      const button = first.type === 'file' ? menuButton(first) : null;
+      raw = button ? button.getAttribute('attachment-label') : (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
         ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
       if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
     }
@@ -280,7 +291,7 @@ export function scan(root = document) {
     const described = referenced(first, 'aria-describedby').map(node => textOf(node)).join(' ');
     field.hint = oneLine([first.placeholder, described].filter(Boolean).join(' ')).slice(0, 400);
     field.help = oneLine(textOf(wrapper, { skip: node => elements.some(element => node === element || inside(element, node) && node.matches('label')) })).slice(0, 900);
-    field.required = required(elements, shared ? first : wrapper, raw ?? '');
+    field.required = required(elements, shared ? first : wrapper, raw ?? '') || (first.type === 'file' && menuButton(first)?.getAttribute('aria-required') === 'true');
     field.maxLength = first.maxLength > 0 ? first.maxLength : undefined;
     field.error = errorNear(elements, wrapper);
 
