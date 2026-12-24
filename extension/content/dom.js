@@ -32,13 +32,15 @@ export async function settled(quiet = 250, ms = 4000) {
 }
 
 export function shadowOf(element) {
+  if (!(element instanceof HTMLElement)) return null;   // Chrome's function throws on icons (SVG)
   return element.shadowRoot ?? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(element) ?? null;
 }
 
-/** Every element under root in reading order, including those inside shadow roots. */
+/** Every element under root in reading order, including those inside shadow roots, but not the options of a <select>. */
 export function* walk(root) {
   for (const child of root.children ?? []) {
     yield child;
+    if (child.nodeName === 'SELECT' || child instanceof SVGElement) continue;   // a list of all universities has 3,000 entries
     const shadow = shadowOf(child);
     if (shadow) yield* walk(shadow);
     yield* walk(child);

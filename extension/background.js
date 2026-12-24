@@ -37,7 +37,7 @@ const ask = (tabId, frameId, command, params) => chrome.tabs.sendMessage(tabId, 
 /** The frame that holds the form. Company sites often show the hiring system inside a frame. */
 async function bestFrame(tabId) {
   const ids = [...new Set([0, ...(frames.get(tabId) ?? [])])];
-  const found = (await Promise.all(ids.map(async frameId => ({ frameId, ...await ask(tabId, frameId, 'probe').catch(() => null) })))).filter(frame => frame.kind);
+  const found = (await Promise.all(ids.map(async frameId => ({ frameId, ...await ask(tabId, frameId, 'probe').catch(error => { if (error.code) throw error; }) })))).filter(frame => frame.kind);
   const score = frame => (frame.kind === 'other' ? 0 : 100) + (frame.kind === 'job' ? 0 : 50) + frame.fields;
   return found.sort((a, b) => score(b) - score(a))[0] ?? null;
 }
