@@ -57,7 +57,10 @@ function yesNo(value, field, why) {
 
 function authorization(key, field, { profile, job }) {
   const auth = profile.auth ?? {};
-  const country = countryOf(field, job);
+  let country = countryOf(field, job);
+  // Someone who needs sponsorship where they may already work needs it elsewhere too. Only a job that names no place at all
+  // gets this far, and only for that one question; a "no" would still depend on the country.
+  if (!country && key === 'auth.sponsorship' && auth.needs_sponsorship === true && !countriesIn(`${field.label} ${job.location ?? ''}`).length) [country] = auth.authorized_in ?? [];
   if (!country) return { ask: 'I could not tell which country this is about.' };
   const allowed = (auth.authorized_in ?? []).some(name => plain(name) === plain(country));
   if (!(auth.authorized_in ?? []).length) return { ask: 'Your profile does not say where you may work.' };

@@ -42,6 +42,15 @@ test('sponsorship: polarity and time', () => {
   assert.deepEqual(answer(field, { profile: knows, job: { location: 'Austin, TX' } }), { choice: 'No' });
 });
 
+test('sponsorship when the job names no country', () => {
+  const label = 'Will you now or in the future require sponsorship for an employment visa?';
+  assert.deepEqual(ask(label, YES_NO, {}, { location: '' }), { choice: 'Yes' });
+  assert.match(ask(label, YES_NO, {}, { location: 'Toronto, Canada' }).ask, /Canada/);
+  assert.match(ask(label, YES_NO, {}, { location: 'New York or Toronto, Canada' }).ask, /which country/);
+  const none = { ...profile, auth: { ...profile.auth, needs_sponsorship: false } };
+  assert.match(answer({ label, kind: 'select', options: YES_NO }, { profile: none, job: { location: '' } }).ask, /which country/);
+});
+
 test('nothing legal is guessed from an empty profile', () => {
   const context = { profile: { auth: {}, eeo: {}, history: {} }, job: { location: 'Austin, TX' } };
   for (const label of ['Are you legally authorized to work in the United States?', 'Will you require visa sponsorship in the future?', 'Are you a U.S. person?', 'Are you a US Citizen?',
