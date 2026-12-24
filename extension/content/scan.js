@@ -55,6 +55,7 @@ function controls(root) {
     if (kind !== 'radio' && kind !== 'checkbox' && kind !== 'file' && element.getAttribute('aria-hidden') === 'true') continue;
     if (closest(element, NOT_THE_FORM) || !reachable(element, kind)) continue;
     if (element.nodeName !== 'INPUT' && found.some(({ element: other }) => other !== element && inside(other, element))) continue;
+    if (['radio', 'checkbox'].includes(kind) && element.nodeName !== 'INPUT' && [...element.querySelectorAll('input')].some(input => input.type === kind && reachable(input, kind))) continue;
     if (kind === 'combobox' && element.nodeName !== 'INPUT' && element.querySelector('input:not([type="hidden"])')) continue;
     found.push({ element, kind });
   }
@@ -74,13 +75,17 @@ function buttonPairs(root) {
 
 // --- Labels --------------------------------------------------------------------------------------------------------------------
 
-/** The label the page itself ties to a control. */
-function ownLabel(element) {
+/** The label the page itself ties to a control. without: elements that label something bigger, such as the whole question. */
+function ownLabel(element, without = []) {
   const skip = node => node === element || node.matches('ul, [role="listbox"], .dropdown-container');
-  const pointed = oneLine(referenced(element, 'aria-labelledby').filter(node => node !== element).map(node => textOf(node, { skip })).join(' '));
+  const sources = referenced(element, 'aria-labelledby').filter(node => node !== element);
+  const pointed = oneLine((sources.some(node => !without.includes(node)) ? sources.filter(node => !without.includes(node)) : sources).map(node => textOf(node, { skip })).join(' '));
   if (pointed) return pointed;
   const labels = oneLine([...(element.labels ?? [])].map(label => textOf(label, { skip })).join(' '));
-  return labels || oneLine(element.getAttribute('aria-label'));
+  if (labels) return labels;
+  // A dropdown button may be called "Country Canada": the question, then the value it shows
+  const name = oneLine(element.getAttribute('aria-label')), shown = element.nodeName === 'BUTTON' ? oneLine(element.textContent) : '';
+  return shown && name !== shown && name.endsWith(shown) ? name.slice(0, -shown.length).trim() : name;
 }
 
 function groupLabel(box) {
@@ -101,6 +106,18 @@ function nearbyLabel(wrapper, first, isOption = () => false) {
 }
 
 const textLength = box => [...box.querySelectorAll('select')].reduce((left, list) => left - list.textContent.length, box.textContent.length);
+
+/** The label right above a control in a box that holds several questions, such as a heading before each input. */
+function labelBefore(first, wrapper) {
+  for (let node = first; node && node !== wrapper; node = parent(node)) {
+    for (let before = node.previousSibling; before; before = before.previousSibling) {
+      if (before.nodeType === Node.ELEMENT_NODE && (before.matches(CONTROL) ? before.type !== 'hidden' : before.querySelector(CONTROL))) return null;
+      const text = usable(oneLine(before.nodeType === Node.TEXT_NODE ? before.nodeValue : before.nodeType === Node.ELEMENT_NODE ? textOf(before) : ''));
+      if (text && text.length < 700) return text;
+    }
+  }
+  return null;
+}
 
 /** For each control, the largest box that holds no other question. Its text belongs to that control alone. */
 function wrappers(groups) {
@@ -150,7 +167,30 @@ function sectionOf(element) {
 
 // --- Putting it together ------------------------------------------------------------------------------------------------------------
 
-const optionText = element => cleanLabel(ownLabel(element) || textOf(parent(element)) || element.value || '');
+/** What one radio button or checkbox stands for. */
+function optionText(element) {
+  const question = closest(parent(element), '[role="radiogroup"], [role="group"], fieldset');
+  const label = ownLabel(element, question ? referenced(question, 'aria-labelledby') : []);
+  if (label) return cleanLabel(label);
+  const box = parent(element), alone = [...box.querySelectorAll('input:not([type="hidden"])')].length < 2;
+  return cleanLabel(alone ? textOf(box) : textAfter(element)) || (/[a-z]{2}/i.test(element.value) ? element.value : '');
+}
+
+/** <input type="radio"> I agree<br><input type="radio"> I don't */
+function textAfter(element) {
+  let text = '';
+  for (let node = element.nextSibling; node; node = node.nextSibling) {
+    if (node.nodeName === 'BR' ? text.trim() : node.nodeType === Node.ELEMENT_NODE && (node.matches(CONTROL) || node.querySelector(CONTROL))) break;
+    text += node.nodeType === Node.TEXT_NODE ? node.nodeValue : node.nodeType === Node.ELEMENT_NODE ? textOf(node) : '';
+  }
+  return oneLine(text);
+}
+
+/** Checkboxes with short names side by side in a plain box, such as "Yes" and "No", each with a name of its own. */
+function sideBySide(up, list) {
+  const within = list.filter(({ element }) => inside(element, up)).map(({ element }) => element);
+  return within.length > 1 && within.every(element => (parent(element) === up || parent(parent(element)) === up) && /^(?!i\b|yes,|subscribe|agree|accept)[^.]{1,40}$/i.test(optionText(element)));
+}
 
 /** controls: everything on the page, to tell a list of checkboxes from a section that happens to contain some. */
 function choiceGroups(list, controls) {
@@ -161,7 +201,7 @@ function choiceGroups(list, controls) {
     // Radio buttons belong together by name. Checkbox names are used in all sorts of ways, so there the box around them decides.
     const byName = element.name && names[element.type + element.name] > 1 ? element.type + element.name + (element.form?.id ?? '') : null;
     const box = [...ancestors(element)].slice(0, 6).find(up => {
-      if (!up.matches('fieldset, [role="group"], [role="radiogroup"], ul, ol, [data-field-path]')) return false;
+      if (!up.matches('fieldset, [role="group"], [role="radiogroup"], ul, ol, [data-field-path]') && !(kind === 'checkbox' && sideBySide(up, list))) return false;
       if (controls.filter(other => !list.includes(other) && inside(other.element, up)).length > 1) return false;   // one: "Other: ____"
       const all = list.filter(other => inside(other.element, up)).map(other => optionText(other.element).length);
       return all.length > 1 && all.reduce((sum, size) => sum + size) / all.length < 90;   // longer: separate statements
@@ -210,6 +250,8 @@ export function scan(root = document) {
     let { kind } = group;
     const wrapper = boxes[index], first = elements[0];
     const field = { element: first, elements, wrapper };
+    const shared = groups.some((other, at) => at !== index && inside(other.elements[0], wrapper));
+    const nearby = isOption => (shared ? labelBefore(elements.length > 1 ? common(elements) : first, wrapper) ?? labelBefore(first, wrapper) : null) ?? nearbyLabel(wrapper, first, isOption);
     let raw;
     if (['radio', 'checkboxes', 'buttons'].includes(kind) && first.nodeName !== 'SELECT') {
       const isOption = node => elements.some(element => node === element || [...(element.labels ?? [])].includes(node)) || (node.matches('label') && elements.some(element => inside(element, node)));
@@ -217,7 +259,7 @@ export function scan(root = document) {
       const named = [box, ...ancestors(box)].slice(0, 5).filter(up => inside(up, wrapper))
         .map(up => usable(groupLabel(up))).find(Boolean);
       field.options = kind === 'buttons' ? elements.map(element => oneLine(element.textContent)) : elements.map(optionText);
-      raw = named ?? nearbyLabel(wrapper, first, isOption);
+      raw = named ?? nearby(isOption);
       if (kind === 'checkboxes' && elements.length === 1 && (!raw || cleanLabel(raw) === field.options[0])) {
         kind = 'checkbox';
         raw = ownLabel(first) || textOf(wrapper);
@@ -228,16 +270,17 @@ export function scan(root = document) {
       // "Month" alone says little: its label is that of the box around month and year
       const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], [role="group"][aria-label], fieldset') : null;
       const outer = group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
-      raw = (first.type === 'file' ? outer ?? nearbyLabel(wrapper, first) ?? own : own ?? outer ?? nearbyLabel(wrapper, first))
-        ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/[_\-[\].]+/g, ' ');
+      raw = (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
+        ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
       if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
     }
     field.kind = kind;
     field.label = cleanLabel(raw).slice(0, 700);
+    if (first.type === 'file') field.label = field.label.replace(/(?<=\S)\s+(choose (a )?file|no file (chosen|selected)|browse)\b.*$/i, '');
     const described = referenced(first, 'aria-describedby').map(node => textOf(node)).join(' ');
     field.hint = oneLine([first.placeholder, described].filter(Boolean).join(' ')).slice(0, 400);
     field.help = oneLine(textOf(wrapper, { skip: node => elements.some(element => node === element || inside(element, node) && node.matches('label')) })).slice(0, 900);
-    field.required = required(elements, wrapper, raw ?? '');
+    field.required = required(elements, shared ? first : wrapper, raw ?? '');
     field.maxLength = first.maxLength > 0 ? first.maxLength : undefined;
     field.error = errorNear(elements, wrapper);
 
@@ -267,7 +310,8 @@ export function current(field) {
   if (element.nodeName === 'SELECT') return [...element.selectedOptions].map(option => oneLine(option.textContent)).join(', ');
   if (['radio', 'checkboxes', 'buttons'].includes(kind)) return elements.map((option, index) => (isOn(option) ? field.options[index] : null)).filter(Boolean).join(', ');
   if (kind === 'combobox') return chosen(field);
-  return oneLine(element.isContentEditable ? textOf(element) : element.value);
+  const text = oneLine(element.isContentEditable ? textOf(element) : element.value);
+  return /^\+\d{1,3}$/.test(text) ? '' : text;   // the calling code of an empty phone box
 }
 
 export function isOn(element) {

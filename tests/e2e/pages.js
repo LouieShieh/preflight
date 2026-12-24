@@ -11,6 +11,7 @@ const greenhouse = () => readFile(path.join(ROOT, 'tests/e2e/pages/greenhouse.ht
 
 export const routes = {
   '/greenhouse.html': greenhouse,
+  '/odd.html': () => readFile(path.join(ROOT, 'tests/e2e/pages/odd.html'), 'utf8'),
   '/embedded': () => wrap('Careers at Acme', '<h1>Join us</h1><p>We move freight.</p><iframe src="/greenhouse.html?for=acme" style="width:900px;height:1300px"></iframe>'),
   // Tries to submit as soon as the e-mail address is in
   '/eager': () => wrap('Apply', `<form id="f">${input('name', 'Full name')}${input('email', 'Email')}<button>Submit application</button></form><script>window.sent = 0; f.onsubmit = e => { e.preventDefault(); sent++; }; email.onchange = () => f.requestSubmit();</script>`),

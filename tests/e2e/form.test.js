@@ -37,6 +37,23 @@ describe('a whole form', () => {
     assert.deepEqual([label(second, 'Why do you want to work at Acme?').source, label(second, 'Why do you want to work at Acme?').value], ['saved', 'Because parcels fascinate me.']);
   });
 
+  test('reads questions and choices the way unusual forms write them', async () => {
+    const page = await world.open(world.url('jobs.acme.com', '/odd.html'));
+    await world.start(page);
+    const run = await world.rest(page);
+    const value = name => label(run, name)?.value;
+    assert.deepEqual(['Full Name', 'Email Address', 'Date Available'].map(value), ['Ada Lovelace', 'ada@example.edu', '20 May 2027']);
+    assert.equal(await page.evaluate('phone.value.replace(/\\D/g, "")'), '12405550100');
+    assert.equal(value('Veteran status'), 'I DON’T WISH TO ANSWER');
+    assert.equal(value('Will you now or in the future need visa sponsorship?'), 'YES');
+    assert.deepEqual(await page.evaluate('[work_yes, work_no, referred_yes, referred_no].map(box => box.checked)'), [true, false, false, false]);
+    // Two choices without any text: never guess
+    assert.equal(await page.evaluate('document.querySelectorAll("[name=color]:checked").length'), 0);
+    assert.match(label(run, 'Pick a color').note, /can't read the choices/);
+    assert.match(label(run, 'Please provide the name and email address of a reference.').note, /no references/);
+    assert.deepEqual([run.phase, await page.evaluate('window.submitted ?? 0')], ['needs_you', 0]);
+  });
+
   test('finds the form inside a frame of a company site', async () => {
     const page = await world.open(world.url('careers.acme.com', '/embedded'));
     await world.start(page);

@@ -57,6 +57,8 @@ async function fillText(field, value) {
   if (field.maxLength && text.length > field.maxLength) throw new FillError(`The answer has ${text.length} characters and the field allows ${field.maxLength}.`);
   if (element.type === 'month') text = text.slice(0, 7);
   if (element.type === 'number') text = text.replace(/[^\d.-]/g, '');
+  // A phone box that already shows "+1" reads 240-555-0100 as a number in Equatorial Guinea (+240)
+  if (/^\+\d{1,3}\s*$/.test(element.value) && /^\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}$/.test(text)) text = `+1${text.replace(/\D/g, '')}`;
   type(element, text);
   leave(element);
   await sleep(30);
@@ -103,7 +105,10 @@ async function toggle(element, wanted) {
 async function fillChoices(field, choices) {
   const wanted = new Set(choices.map(plain));
   const known = field.options.map(plain);
-  for (const choice of wanted) if (!known.includes(choice)) throw new FillError(`There is no option "${choice}".`);
+  for (const choice of wanted) {
+    if (!known.includes(choice)) throw new FillError(`There is no option "${choice}".`);
+    if (known.indexOf(choice) !== known.lastIndexOf(choice)) throw new FillError('I can\'t tell the choices apart.');
+  }
   for (const [index, element] of field.elements.entries()) {
     if (field.kind === 'checkboxes' || wanted.has(known[index])) await toggle(element, wanted.has(known[index]));
   }
