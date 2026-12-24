@@ -90,6 +90,17 @@ test('degree, class year, state, country', () => {
   assert.equal(o.pickCountry(['United States +1', 'Canada +1'], 'United States'), 'United States +1');
 });
 
+test('another campus is another school', () => {
+  const mine = 'University of Maryland, College Park';
+  const others = ['University of Maryland - Baltimore', 'University of Maryland Global Campus', 'University of Maryland - University College'];
+  assert.equal(o.pickSchool(others, mine), null);
+  for (const same of ['University of Maryland - College Park', 'University of Maryland-College Park', 'University of Maryland College Park (UMD)', 'UNIVERSITY OF MARYLAND COLLEGE PARK', 'University of Maryland, College Park, MD', 'University of Maryland']) assert.equal(o.pickSchool([...others, same], mine), same);
+  assert.equal(o.pickSchool(['University of Maryland', 'University of Maryland - College Park'], mine), 'University of Maryland - College Park');
+  assert.equal(o.pickSchool(['State University - West', 'State College'], 'State University'), null);
+  assert.equal(o.pickSchool(['MIT', 'RIT'], 'RIT'), 'RIT');
+  assert.equal(o.pickSchool(['Massachusetts Institute of Technology (MIT)'], 'Massachusetts Institute of Technology'), 'Massachusetts Institute of Technology (MIT)');
+});
+
 test('schools need a close match', () => {
   const list = ['University of Maryland, Baltimore County', 'University of Maryland - College Park', 'University of Michigan'];
   assert.equal(o.pickSimilar(list, 'University of Maryland, College Park'), list[1]);

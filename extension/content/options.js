@@ -187,6 +187,25 @@ export function pickGpa(options, value) {
 
 // --- School -------------------------------------------------------------------------------------------------------------------
 
+const FILLER = new Set(['the', 'of', 'at', 'in', 'and', 'main', 'campus', 'united', 'states', 'usa']);
+
+/** The words that make a school's name, without "(MIT)", a trailing ", MD" and the like. */
+function nameOf(school) {
+  const text = school.replace(/\(.*?\)/g, ' ');
+  const spelled = /[a-z]/.test(text) ? text.replace(/\b[A-Z]{2,5}\b/g, ' ') : text;
+  return [...new Set(bare(spelled).split(' ').filter(word => word && !FILLER.has(word)))].sort().join(' ');
+}
+
+/**
+ * The same school, however its name is punctuated. Campuses of one university differ in a single word, so nothing that is
+ * merely similar is taken; the university without a campus is.
+ */
+export function pickSchool(options, school) {
+  if (!school) return null;
+  const list = real(options), same = name => name && list.find(option => nameOf(option) === name);
+  return list.find(option => bare(option) === bare(school)) ?? (same(nameOf(school)) || same(nameOf(school.split(/,| [-–] /)[0])) || null);
+}
+
 const LEVELS = [
   ['doctorate', /ph\.?\s?d|doctor|dphil/], ['master', /master|\bm\.?(s|a|eng|sc|ba)\b|\bmba\b/],
   ['bachelor', /bachelor|\bb\.?(s|a|eng|sc|ba|se|tech)\b|undergrad/], ['associate', /associate|\ba\.?(s|a)\b/], ['high school', /high school|\bged\b/],

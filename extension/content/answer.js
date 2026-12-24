@@ -227,7 +227,7 @@ function byKey(key, field, context) {
     case 'address.line2': case 'address.county': return text(get(key)) ?? { skip: 'Not in your profile' };
     case 'address.line1': case 'address.city': case 'address.postal': return text(get(key)) ?? (field.required ? { ask: 'Missing from your profile.' } : { skip: 'Not in your profile' });
 
-    case 'education.school': return options ? choose(pickers.pickSimilar(options, school.school, 0.75) ) : text(school.school);
+    case 'education.school': return options ? choose(pickers.pickSchool(options, school.school)) : text(school.school);
     case 'education.gpa': return entry('gpa', school, field) ?? { ask: 'Your profile has no GPA yet.' };
     case 'education.minor': return entry(key.slice(10), school, field);
     case 'education.level': return entry('degree', school, field);
