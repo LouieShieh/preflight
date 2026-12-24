@@ -22,7 +22,7 @@ JOB_TEXT = 14_000  # characters of a posting that are sent
 SENSITIVE = re.compile(
     r"\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|"
     r"sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|citizen|nationalit|immigration|"
-    r"\bu\.?s\.? person|export control|\bitar\b|clearance|convict|felony|misdemeanor|criminal|arrested|"
+    r"\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|"
     r"\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|pronoun|veteran|disabilit|"
     r"non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)", re.I)
 
@@ -166,7 +166,7 @@ class Assistant:
     def answer(self, job, questions):
         """questions: [{id, question, hint, options, multiple, max, multiline, instruction, previous}]."""
         results = {q["id"]: {"id": q["id"], "status": "needs_user", "note": "Preflight never guesses this one"}
-                   for q in questions if SENSITIVE.search(q["question"])}
+                   for q in questions if SENSITIVE.search("\n".join([q["question"], *(q.get("options") or [])]))}
         open_questions = [q for q in questions if q["id"] not in results]
         if not open_questions:
             return list(results.values())

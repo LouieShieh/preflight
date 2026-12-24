@@ -166,6 +166,16 @@ export function classify(field) {
     if (noDates && DATES.test(label)) continue;
     if (yes.test(label) && !not?.test(label)) return key;
   }
+  return fromOptions(field.options);
+}
+
+/** "Please check one of the boxes below" says nothing. The boxes do. */
+function fromOptions(options) {
+  const text = (options ?? []).map(plain).join('\n');
+  if (/\bdisabilit/.test(text)) return 'eeo.disability';
+  if (/\bveteran/.test(text)) return 'eeo.veteran';
+  if (/hispanic|african american|pacific islander/.test(text)) return 'eeo.race';
+  if (/^(fe)?male$/m.test(text)) return 'eeo.gender';
   return null;
 }
 
@@ -174,7 +184,7 @@ export const SENSITIVE = /\bssn\b|social security|date of birth|birth ?date|pass
 
 export function isSensitive(field) {
   const key = classify(field);
-  return SENSITIVE.test(field.label) || /^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government)/.test(key ?? '');
+  return SENSITIVE.test([field.label, ...(field.options ?? [])].join('\n')) || /^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government|relatives)$/.test(key ?? '');
 }
 
 /** Employers who ask for answers written without AI. Matching text turns drafting off for that page. */

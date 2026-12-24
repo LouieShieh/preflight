@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { classify, forbidsAi, isSensitive } from '../../extension/content/match.js';
+import { SENSITIVE, classify, forbidsAi, isSensitive } from '../../extension/content/match.js';
 
 // Questions from real application forms, with the company names changed.
 const CASES = {
@@ -104,6 +105,20 @@ test('sensitive questions', () => {
     assert.ok(isSensitive({ label, kind: 'text' }), label);
   }
   assert.ok(!isSensitive({ label: 'Why do you want to join us?', kind: 'textarea' }));
+});
+
+test('a harmless question with sensitive choices', () => {
+  const options = ['Yes, I have a disability, or have had one in the past', 'No, I do not have a disability', 'I do not want to answer'];
+  const field = { label: 'Please check one of the boxes below:', kind: 'checkboxes', options };
+  assert.equal(classify(field), 'eeo.disability');
+  assert.ok(isSensitive(field));
+  assert.ok(isSensitive({ label: 'Which applies to you?', kind: 'select', options: ['I am a U.S. citizen', 'Other'] }));
+});
+
+test('the helper refuses the same questions', async () => {
+  const python = await readFile(new URL('../../host/preflight/writer.py', import.meta.url), 'utf8');
+  const parts = [.../SENSITIVE = re\.compile\(([\s\S]*?), re\.I\)/.exec(python)[1].matchAll(/r"(.*?)"/g)].map(match => match[1]).join('');
+  assert.equal(parts, SENSITIVE.source);
 });
 
 test('employers who ask for answers without AI', () => {
