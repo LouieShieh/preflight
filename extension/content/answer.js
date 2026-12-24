@@ -17,7 +17,7 @@ const known = value => value !== undefined && value !== null && value !== '' && 
 // --- Which country a question is about ------------------------------------------------------------------------------------
 
 const PLACES = [
-  ['United States', /\b(US|USA|U\.S\.A?|[Uu]nited [Ss]tates|UNITED STATES|America)(\b|\s|$)|\bin the us\b/],
+  ['United States', /\b(US|USA|U\.S\.A?|[Uu]nited [Ss]tates|UNITED STATES|America)(?![A-Za-z])|\bin the us\b/],
   ['United Kingdom', /\b(u\.?k\.?|united kingdom|great britain|england|scotland|london|edinburgh)\b/i],
   ['Canada', /\b(canada|canadian|toronto|montreal|vancouver|ontario|quebec|british columbia)\b/i],
   ['China', /\b(china|beijing|shanghai|shenzhen|hangzhou)\b/i], ['Singapore', /\bsingapore\b/i], ['Hong Kong', /\bhong kong\b/i],
@@ -36,9 +36,11 @@ export function countriesIn(text) {
 }
 
 /** The one country a work authorization question is about, or null if that is unclear. */
-function countryOf(field, job) {
+function countryOf(field, job, allowed) {
   // "e.g., H-1B, TN" examples and "U.S. citizen" asides would confuse this, so they are left out
   const named = countriesIn(field.label.replace(/\(.*?\)/g, ' '));
+  // "in the United States or Canada": one of them is enough
+  if (named.length > 1 && /\bor\b/.test(plain(field.label))) return named.find(name => allowed.some(mine => plain(mine) === plain(name))) ?? null;
   if (named.length) return named.length === 1 ? named[0] : null;
   const place = countriesIn(job.location ?? '');
   return place.length === 1 ? place[0] : null;
@@ -57,7 +59,7 @@ function yesNo(value, field, why) {
 
 function authorization(key, field, { profile, job }) {
   const auth = profile.auth ?? {};
-  let country = countryOf(field, job);
+  let country = countryOf(field, job, auth.authorized_in ?? []);
   // Someone who needs sponsorship where they may already work needs it elsewhere too. Only a job that names no place at all
   // gets this far, and only for that one question; a "no" would still depend on the country.
   if (!country && key === 'auth.sponsorship' && auth.needs_sponsorship === true && !countriesIn(`${field.label} ${job.location ?? ''}`).length) [country] = auth.authorized_in ?? [];
@@ -134,6 +136,7 @@ const OPEN = /\b(list|which|what|when|describe|explain|specify|provide|state you
 
 /** The answer for one field. context: {profile, job, today} */
 export function answer(field, context) {
+  if (['radio', 'checkboxes', 'buttons'].includes(field.kind) && field.options && (new Set(field.options).size < field.options.length || field.options.some(option => !option))) return { ask: 'I can\'t read the choices of this question.' };
   const result = byKey(classify(field), field, context);
   // "List the countries of which you are a citizen" is about the same thing as "Are you a citizen?", but "No" is no answer to it
   const asked = plain(field.label).split(/\bif (yes|no|so|not)\b/)[0];
@@ -191,6 +194,7 @@ function byKey(key, field, context) {
       return yesNo(get(key), field);
     case 'history.applied_before': return context.appliedBefore ? yesNo(true, field) : { ask: 'Preflight has no record of an earlier application here.' };
     case 'history.referred': return { ask: 'Did someone refer you?' };
+    case 'history.references': return field.required ? { ask: 'Preflight has no references of yours.' } : { skip: 'No references in your profile' };
     case 'history.referrer': return field.required ? { ask: 'Did someone refer you?' } : { skip: 'Only if someone referred you' };
     case 'history.source': return options ? choose(pickers.pickSource(options, get(key) ?? [], job.company)) ?? { ask: 'None of the choices is in your list of sources.' } : text(get(key)?.[0]);
 
@@ -224,7 +228,8 @@ function byKey(key, field, context) {
     case 'address.line1': case 'address.city': case 'address.postal': return text(get(key)) ?? (field.required ? { ask: 'Missing from your profile.' } : { skip: 'Not in your profile' });
 
     case 'education.school': return options ? choose(pickers.pickSimilar(options, school.school, 0.75) ) : text(school.school);
-    case 'education.gpa': case 'education.minor': return entry(key.slice(10), school, field);
+    case 'education.gpa': return entry('gpa', school, field) ?? { ask: 'Your profile has no GPA yet.' };
+    case 'education.minor': return entry(key.slice(10), school, field);
     case 'education.level': return entry('degree', school, field);
     case 'education.major': return entry('major', school, field);
     case 'education.completed': return choose(pickers.pickCompleted(options, school.degree));

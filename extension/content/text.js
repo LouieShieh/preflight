@@ -46,6 +46,8 @@ export function formatDate(value, pattern = '') {
   if (/mm\s*[/.-]\s*dd\s*[/.-]\s*yy/.test(p)) return `${two(date.month)}/${two(day)}/${date.year}`;
   if (/mm\s*[/.-]\s*yyyy/.test(p)) return `${two(date.month)}/${date.year}`;
   if (/^\s*yyyy\s*$/.test(p)) return String(date.year);
+  if (/\bdd?[\s-]+mmm?m?\w*[\s,-]+yyyy|\bdd?[\s-]+mon[\s,-]+yyyy/.test(p)) return `${day} ${MONTHS[date.month - 1].slice(0, 3)} ${date.year}`;
+  if (/\b(mon|mmm+)[\s-]+dd?[\s,-]+yyyy/.test(p)) return `${MONTHS[date.month - 1].slice(0, 3)} ${day}, ${date.year}`;
   if (date.day) return `${two(date.month)}/${two(date.day)}/${date.year}`;
   return `${MONTHS[date.month - 1]} ${date.year}`;
 }
