@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fbfbf9, #1b1d1b); --card: light-dark(#fff, #242724); --ink: light-dark(#1c211d, #e8ebe7); --soft: light-dark(#5e675f, #a2aca3);
+  --line: light-dark(#dfe3dc, #383d38); --green: light-dark(#2b6a4a, #7cc29b); --green-wash: light-dark(#e9f2ec, #223329);
+  --amber: light-dark(#8a5a00, #e7b75a); --amber-wash: light-dark(#fdf3dc, #392f1a); --red: light-dark(#a32d25, #f09a91); --red-wash: light-dark(#fbeae8, #3c2422);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: var(--paper); color: var(--ink); }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 20px; line-height: 1.3; font-weight: 650; text-wrap: balance; }
+h2 { font-size: 15px; font-weight: 650; }
+a { color: var(--green); }
+.soft { color: var(--soft); }
+.small { font-size: 12.5px; }
+.warn { color: var(--amber); }
+.bad { color: var(--red); }
+button { font: inherit; font-weight: 550; padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--soft); }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--green); border-color: var(--green); color: light-dark(#fff, #10251a); }
+button.plain { border: 0; background: none; padding: 2px 4px; color: var(--green); font-weight: 500; }
+input, select, textarea { font: inherit; width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); }
+input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--green); }
+textarea { resize: vertical; min-height: 64px; field-sizing: content; max-height: 320px; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+code { font: 12.5px/1.4 ui-monospace, monospace; background: var(--green-wash); padding: 1px 5px; border-radius: 4px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row > .grow { flex: 1; min-width: 0; }
+.stack { display: grid; gap: 10px; }
+.notice { padding: 10px 12px; border-radius: 8px; background: var(--amber-wash); }
+.notice.bad { background: var(--red-wash); color: inherit; }
+.notice.good { background: var(--green-wash); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

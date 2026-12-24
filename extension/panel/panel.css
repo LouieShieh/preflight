@@ -1,0 +1,16 @@
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; padding: 16px; display: grid; gap: 16px; align-content: start; }
+footer { padding: 8px 12px; border-top: 1px solid var(--line); }
+.status { display: grid; gap: 8px; padding: 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+.status.needs_you { background: var(--amber-wash); border-color: transparent; }
+.status.ready, .status.done { background: var(--green-wash); border-color: transparent; }
+.busy::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--green); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.item { display: grid; gap: 7px; padding: 12px 0; border-top: 1px solid var(--line); }
+.item:first-of-type { border-top: 0; padding-top: 4px; }
+.item .label { font-weight: 550; overflow-wrap: anywhere; }
+details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.answers { display: grid; margin: 4px 0 0; }
+.answers button { display: grid; grid-template-columns: 1fr; gap: 0; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 7px 2px; font-weight: 400; }
+.answers button:hover { background: var(--green-wash); }
+.answers .value { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
