@@ -11,7 +11,7 @@ const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|tale
 const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], [role="button"]';
 const DONE = /thank(s| you)( so much| very much)? for (applying|submitting|your (job )?(application|submission|interest))|application (has been |was |is )?(successfully )?(submitted|received|sent|complete)\b|(received|submitted) your application|successfully applied|already applied (for|to) this/i;
 const CHALLENGE = 'iframe[src*="hcaptcha.com"], iframe[src*="recaptcha/"], iframe[src*="challenges.cloudflare.com"], iframe[src*="arkoselabs"], iframe[src*="captcha-delivery"], [class*="cf-turnstile"], #px-captcha';
-const BLOCKED = /verify(ing)? (that )?you('| a)re (a )?human|checking your browser|just a moment|are you a robot|unusual (traffic|activity)|press (and|&) hold/i;
+const BLOCKED = /verify(ing)? (that )?you('| a)re (a )?human|checking your browser|just a moment|are you a robot|not a bot|performing security verification|unusual (traffic|activity)|press (and|&) hold/i;
 const VERIFY = /verification (code|link|email)|verify your (e-?mail|account|identity)|one[- ]time (pass)?code|(enter|type) the (\d-digit )?code|(check|sent (you )?an? .{0,40}(to|in)) your (e-?mail|inbox)|activate your account|confirm your e-?mail/i;
 
 export const pageText = () => (document.body?.innerText ?? '').slice(0, 40_000);
@@ -55,7 +55,7 @@ export function nextButton(host = location.hostname) {
 export function applyButton() {
   const manual = byId('applyManually');
   if (manual) return manual;
-  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job)?$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
+  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job)?$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
   return buttons.find(button => /manually/i.test(buttonText(button))) ?? buttons[0] ?? null;
 }
 

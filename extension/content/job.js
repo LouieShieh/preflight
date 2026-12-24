@@ -1,6 +1,6 @@
 // Which job is this? Company, title, place and the text of the posting, for the answers and the cover letter.
 
-import { oneLine, textOf } from './dom.js';
+import { oneLine, textOf, visible } from './dom.js';
 
 const LIMIT = 20_000;
 const NOT_THE_POSTING = 'form, fieldset, label, button, nav, header, footer, aside, iframe, [role="form"], [role="navigation"]';   // Claude gets this text, so no questions about visas etc.
@@ -10,7 +10,7 @@ const strip = html => {
   return page.body.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 };
 const titleCase = text => text.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
-const first = (root, ...selectors) => { for (const selector of selectors) { const found = root.querySelector(selector); const text = found && oneLine(found.content ?? textOf(found)); if (text) return text; } return ''; };
+const first = (root, ...selectors) => { for (const selector of selectors) { const found = [...root.querySelectorAll(selector)].find(item => root !== document || item.nodeName === 'META' || visible(item)); const text = found && oneLine(found.content ?? textOf(found)); if (text) return text; } return ''; };
 
 /** schema.org JobPosting, which most job pages carry for search engines. */
 export function fromLinkedData(root) {
@@ -50,9 +50,17 @@ const SITES = [
     return fromLinkedData(posting) ?? { title: first(document, '.posting-headline h2', '.posting-header h2'), location: first(document, '.posting-categories .location') };
   } },
   { ats: 'Ashby', host: /ashbyhq\.com$/, async read() { return fromLinkedData(document) ?? fromLinkedData(await page(location.pathname.replace(/\/application\/?$/, ''))); } },
-  { ats: 'iCIMS', host: /icims\.com$/ }, { ats: 'SmartRecruiters', host: /smartrecruiters\.com$/ }, { ats: 'Workable', host: /workable\.com$/ }, { ats: 'Oracle', host: /oraclecloud\.com$/ },
+  { ats: 'iCIMS', host: /icims\.com$/ }, { ats: 'SmartRecruiters', host: /smartrecruiters\.com$/ }, { ats: 'Workable', host: /workable\.com$/, async read() {
+    const [, company, id] = /^\/([^/]+)\/j\/([^/]+)/.exec(location.pathname) ?? [];
+    if (!id) return null;
+    const job = await (await fetch(`/api/v2/accounts/${company}/jobs/${id}`)).json();
+    return { title: job.title, location: [job.location?.city, job.location?.region, job.location?.country].filter(Boolean).join(', '), text: strip([job.description, job.requirements].filter(Boolean).join('\n')) };
+  } }, { ats: 'Oracle', host: /oraclecloud\.com$/ },
   { ats: 'SuccessFactors', host: /successfactors\.(com|eu)$/ }, { ats: 'Taleo', host: /taleo\.net$/ }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
-  { ats: 'Jobvite', host: /jobvite\.com$/ }, { ats: 'JazzHR', host: /applytojob\.com$/ }, { ats: 'Recruitee', host: /recruitee\.com$/ }, { ats: 'Teamtailor', host: /teamtailor\.com$/ }, { ats: 'Breezy', host: /breezy\.hr$/ },
+  { ats: 'Jobvite', host: /jobvite\.com$/ }, { ats: 'JazzHR', host: /applytojob\.com$/ }, { ats: 'Recruitee', host: /recruitee\.com$/ }, { ats: 'Teamtailor', host: /teamtailor\.com$/ }, { ats: 'Breezy', host: /breezy\.hr$/, async read() {
+    const posting = await page(location.pathname.replace(/\/apply\/?$/, '')), about = /^(.+) at (.+)$/.exec(oneLine(posting.title));
+    return { company: about?.[2], title: about?.[1], location: first(posting, '.location span'), text: strip(posting.querySelector('.description')?.innerHTML) };
+  } },
 ];
 
 /** Everything the page knows about the job. Never fails: what is missing stays empty for the user to fill in. */
@@ -60,7 +68,11 @@ export async function readJob(known = {}) {
   const site = SITES.find(({ host }) => host.test(location.hostname));
   let found = null;
   try { found = await site?.read?.(); } catch { /* the site changed; use what is on the page */ }
-  found ??= fromLinkedData(document) ?? {};
+  found ??= fromLinkedData(document);
+  // An application page of its own usually sits below the page with the posting
+  const above = location.pathname.replace(/\/(apply|application|apply-now|new)(\/.*)?$/, '');
+  if (!found && above !== location.pathname) { try { found = fromLinkedData(await page(above)); } catch { /* no such page */ } }
+  found ??= {};
   // Hosted job boards put the company first: company.example.com or example.com/company
   const labels = location.hostname.split('.');
   const guess = site ? (labels.length > 2 && !/^(www|jobs|careers|apply|app|boards?|job-boards|hire)$/.test(labels[0]) ? labels[0] : location.pathname.split('/')[1] ?? '') : labels.at(-2) ?? '';
