@@ -1,0 +1,11 @@
+{
+  "name": "preflight",
+  "private": true,
+  "type": "module",
+  "description": "No dependencies and no build step; this file only holds the test commands.",
+  "scripts": {
+    "test": "node --test 'tests/js/*.test.js'",
+    "test:e2e": "node --test 'tests/e2e/*.test.js'"
+  },
+  "engines": { "node": ">=22" }
+}

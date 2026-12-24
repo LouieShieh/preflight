@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "preflight-apply"
+version = "0.1.0"
+description = "Local helper for the Preflight browser extension: your profile, passwords in the system keychain, and Claude for the open questions."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["reportlab>=4"]  # only needed to turn cover letters into PDFs
+
+[project.scripts]
+preflight = "preflight.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "host"}
+packages = ["preflight"]
