@@ -1,0 +1,425 @@
+// Works through an application: read the page, answer, fill, check, go on. Stops at Submit and wherever only the user can decide.
+
+import { signIn, signUp } from './account.js';
+import { answer, mayAskClaude } from './answer.js';
+import { inside, oneLine, settled, sleep, until } from './dom.js';
+import { Refused, press, pressNext, watch } from './guard.js';
+import { readJob } from './job.js';
+import { forbidsAi } from './match.js';
+import { decline, pick, pickSimilar, real } from './options.js';
+import { adders, applyButton, botCheck, nextButton, pageErrors, pageKind, pageText, progress } from './steps.js';
+import { current, scan } from './scan.js';
+import { plain } from './text.js';
+import { fill, like, readOptions } from './widgets.js';
+
+const CHOICE = ['select', 'combobox', 'radio', 'checkboxes', 'buttons'];
+const OPTIONAL_EXTRA = /^(additional (information|comments?)|comments?|anything else|message|notes?|other)\b/i;
+const MAX_BLOCKS = 6;
+const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
+
+export class Engine {
+  /** call(method, params) asks the helper; report(patch) shows progress. saved: what an earlier page of this run left behind. */
+  constructor({ call, report, saved }) {
+    Object.assign(this, { call, report, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
+    this.touched = new WeakSet();
+    this.lists = new Map();
+    this.stopped = false;
+    this.nudge = false;
+  }
+
+  // --- Life cycle -------------------------------------------------------------------------------------------------------------------
+
+  async start() {
+    const unwatch = watch({
+      onSubmit: () => { this.phase = 'submitting'; this.report({ phase: 'submitting', message: 'You pressed Submit. Waiting for the site to confirm.' }); },
+      onBlocked: () => this.say('needs_you', 'The page tried to submit by itself and Preflight stopped it. Press the button yourself if you want that.'),
+      onTouch: event => this.touch(event),
+    });
+    try {
+      this.profile = await this.call('profile.get');
+      this.settings = this.profile.settings;
+      let seen = null;
+      while (!this.stopped) {
+        await settled();
+        const fields = scan();
+        const now = this.signature(fields);
+        if (now === seen && !this.nudge) { await sleep(500); continue; }
+        this.nudge = false;
+        try { await this.step(fields); } catch (error) {
+          if (this.stopped) break;
+          this.say('needs_you', error instanceof Refused ? error.message : `Something went wrong here: ${error.message}`, { problem: error.code ?? 'error' });
+        }
+        seen = this.signature(scan());
+      }
+    } finally { unwatch(); }
+  }
+
+  stop() { this.stopped = true; }
+
+  /** Look at the page again although nothing changed: the user pressed Continue. */
+  continue() { this.nudge = true; }
+
+  say(phase, message, more = {}) {
+    if (this.phase === 'submitting' && !['done', 'submitting'].includes(phase)) return;
+    this.phase = phase;
+    this.report({ phase, message, step: progress(), botCheck: botCheck(), items: [...this.items.values()], job: this.job, problem: null, ...more });
+  }
+
+  signature(fields) {
+    return [location.pathname, this.stepName(), pageKind(fields), ...fields.map(field => field.key)].join('\n');
+  }
+
+  stepName() {
+    const step = progress();
+    return step ? step.name || String(step.index) : location.pathname;
+  }
+
+  id(field) { return `${this.stepName()}|${field.key}`; }
+
+  /** Remember what the user changed, so it is never overwritten. */
+  touch(event) {
+    const target = event.composedPath()[0];
+    if (!(target instanceof Element) || event.type === 'keydown') return;
+    const field = scan().find(({ elements, wrapper }) => elements.some(element => element === target || inside(target, element)) || (event.type === 'click' && inside(target, wrapper)));
+    const own = field ?? (event.type === 'click' ? this.lastOpened : null);
+    if (event.type === 'click' && field?.kind === 'combobox') { this.lastOpened = field; return; }
+    if (own && (event.type !== 'click' || own.kind !== 'text')) own.elements.forEach(element => this.touched.add(element));
+  }
+
+  isTouched(field) { return field.elements.some(element => this.touched.has(element)); }
+
+  // --- One page ----------------------------------------------------------------------------------------------------------------------------
+
+  async step(fields) {
+    const kind = pageKind(fields);
+    if (kind === 'done') {
+      const state = this.phase === 'submitting' ? 'submitted' : null;
+      const record = state ? await this.call('application.record', { job: this.brief(), state }) : null;
+      this.say('done', state ? 'Submitted and written to your log.' : 'This page says the application is complete.', { row: record?.row });
+      this.stop();
+      return;
+    }
+    if (this.phase === 'submitting') { this.phase = 'ready'; }   // the site sent us back to the form
+    if (kind === 'blocked') return this.say('needs_you', 'This site wants to check that you are human. Do that, and Preflight goes on after it.');
+    if (kind === 'verify') return this.say('needs_you', 'The site sent you an email or a code. Confirm it, and Preflight goes on after that.');
+    if (kind === 'signin' || kind === 'signup') {
+      this.say('working', kind === 'signin' ? 'Signing in' : 'Creating an account');
+      const result = await (kind === 'signin' ? signIn : signUp)(this, scan);
+      if (result) this.say('needs_you', result.ask); else this.nudge = true;
+      return;
+    }
+    this.job = await readJob(this.job);
+    if (kind === 'job') return this.openForm();
+    if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
+    if (this.account?.created) { await this.call('account.confirm').catch(() => {}); this.account = null; }
+    await this.fillPage();
+    if (!this.stopped) await this.advance();
+  }
+
+  async openForm() {
+    const button = applyButton();
+    if (!button) return this.say('needs_you', 'I could not find the Apply button. Press it, and Preflight goes on.');
+    this.say('working', 'Opening the application');
+    const before = this.signature(scan());
+    press(button, { opensForm: true });
+    await until(() => this.signature(scan()) !== before, 8000, 150);
+    this.nudge = this.signature(scan()) !== before;
+    if (!this.nudge) this.say('needs_you', 'The Apply button did not open a form here. If it opened another tab, go on there.');
+  }
+
+  brief() { const { text, ...rest } = this.job; return rest; }
+
+  // --- Filling -------------------------------------------------------------------------------------------------------------------------------
+
+  async fillPage() {
+    this.say('working', 'Filling in the form');
+    if (!this.recorded) {
+      this.recorded = true;
+      await this.call('application.record', { job: this.brief(), state: 'started' });
+      this.before = await this.call('application.before', { company: this.job.company, url: this.job.url });
+    }
+    await this.addBlocks();
+    // Answers can reveal more questions, so read the page again until nothing new shows up
+    const handled = new Set();
+    for (let pass = 0; pass < 8 && !this.stopped; pass++) {
+      const todo = scan().filter(field => !handled.has(this.id(field)));
+      if (!todo.length) break;
+      // The résumé goes first: many sites read it and overwrite fields with what they found
+      todo.sort((a, b) => (b.kind === 'file') - (a.kind === 'file'));
+      await this.fillFields(todo, handled);
+      await settled();
+    }
+    for (const field of scan()) this.check(field);
+    this.report({ items: [...this.items.values()] });
+  }
+
+  async addBlocks() {
+    for (const { kind } of adders()) {
+      const wanted = Math.min(this.profile[kind]?.length ?? 0, MAX_BLOCKS);
+      const count = () => new Set(scan().filter(field => field.section?.kind === kind).map(field => field.section.index)).size;
+      for (let have = count(); have < wanted; have++) {
+        const add = adders().find(item => item.kind === kind);
+        if (!add) break;
+        press(add.button);
+        if (!await until(() => count() > have, 4000, 100)) break;
+      }
+    }
+  }
+
+  async fillFields(fields, handled) {
+    const questions = fields.map(field => ({ id: this.id(field), question: field.label, options: field.options ?? [] })).filter(item => item.question);
+    const saved = questions.length ? await this.call('answers.find', { questions, company: this.job.company }) : {};
+    const open = [], letters = [];
+    for (const field of fields) {
+      if (this.stopped) return;
+      const id = this.id(field);
+      handled.add(id);
+      const existing = this.items.get(id);
+      if (this.isTouched(field)) { this.note(field, 'yours', { value: current(field) }); continue; }
+      if (existing?.value && existing.status === 'filled' && plain(current(field)) === plain(existing.value)) continue;   // done on an earlier visit
+      const decision = await this.decide(field, saved[id]);
+      if (decision === 'open') open.push(field);
+      else if (decision === 'letter') letters.push(field);
+      else await this.apply(field, decision);
+    }
+    if (open.length || letters.length) {
+      this.say('writing', [open.length && `Claude is answering ${open.length === 1 ? 'one question' : `${open.length} questions`}`, letters.length && 'Claude is writing the cover letter'].filter(Boolean).join('. '));
+      await Promise.all([open.length && this.askClaude(open), letters.length && this.writeLetter(letters)]);
+      this.say('working', 'Filling in the form');
+    }
+  }
+
+  context() { return { profile: this.profile, job: this.job, today: today(), appliedBefore: !!this.before?.length }; }
+
+  /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
+  async decide(field, saved) {
+    const context = this.context();
+    if (field.kind === 'password') return { result: { ask: 'Passwords are only filled in on sign-in pages.' } };
+    // The user's own earlier answer to exactly this question beats everything
+    if (saved?.score === 1) { const result = this.fromText(field, saved.answer); if (result) return { result, source: 'saved' }; }
+    if (field.kind === 'combobox') await this.loadOptions(field);
+    let result = field.searchable ? answer({ ...field, kind: 'text', options: undefined }, context) : answer(field, context);
+    if (field.searchable && result?.value) result = { ...result, choose: options => answer({ ...field, options }, context)?.choice ?? like(result.value)(options) };
+    if (field.searchable && result?.skip && field.required) result = null;
+    if (result?.letter || result?.file === 'cover_letter') {
+      if (!this.settings.write_letters && !field.required) return { result: { skip: 'Cover letters are turned off' } };
+      return 'letter';
+    }
+    if (result) return { result, source: 'profile' };
+    if (saved) { const similar = this.fromText(field, saved.answer); if (similar) return { result: similar, source: 'saved', note: `From your answer to "${saved.question}"` }; }
+    if (current(field)) return { result: { skip: 'The page had already filled this in' } };
+    if (field.kind === 'file') return { result: field.required ? { ask: 'I have no document for this.' } : { skip: 'Optional' } };
+    if (field.kind === 'checkbox') return { result: field.required ? { ask: 'Please read this and tick it yourself.' } : { skip: 'Optional' } };
+    if (!mayAskClaude(field)) return { result: field.required ? { ask: 'Preflight never guesses this one.' } : { skip: 'Optional' } };
+    if (!field.required && (OPTIONAL_EXTRA.test(field.label) || !field.label)) return { result: { skip: 'Optional' } };
+    return 'open';
+  }
+
+  async loadOptions(field) {
+    const id = this.id(field);
+    if (!this.lists.has(id)) this.lists.set(id, await readOptions(field));
+    const { options, searchable } = this.lists.get(id);
+    if (searchable) field.searchable = true; else field.options = options;
+  }
+
+  /** Turn a saved or typed text into something fill() accepts, or null if the field has no such option. */
+  fromText(field, text) {
+    if (field.kind === 'checkbox') return { checked: /^(yes|true|checked|on)$/i.test(text) };
+    if (field.kind === 'file') return null;
+    if (!CHOICE.includes(field.kind)) return { value: text };
+    if (field.kind === 'checkboxes') {
+      const wanted = String(text).split(/\n|;\s*|, (?=[A-Z])/).map(part => pick(field.options, part)).filter(Boolean);
+      return wanted.length ? { choices: wanted } : null;
+    }
+    if (field.kind === 'combobox' && !field.options) return { value: text };
+    const choice = pick(field.options, text) ?? pickSimilar(real(field.options), text, 0.8);
+    return choice ? { choice } : null;
+  }
+
+  /** Carry out a decision and write down how it went. */
+  async apply(field, { result, source, note, ...more }) {
+    if (result.ask) return this.note(field, 'ask', { note: result.ask, value: current(field) });
+    if (result.skip) return this.note(field, current(field) ? 'kept' : 'skipped', { note: result.skip, value: current(field) });
+    const shown = result.file ?? result.choice ?? result.choices?.join(', ') ?? result.value ?? (result.checked ? 'checked' : 'not ticked');
+    try {
+      const now = current(field);
+      if (!result.file && now && plain(now) === plain(shown)) return this.note(field, 'filled', { source, note, value: now, ...more });
+      if (result.file) await fill(field, { file: typeof result.file === 'string' ? await this.document({ document: result.file }) : result.file });
+      else if (result.checked !== undefined) await fill(field, { checked: result.checked });
+      else if (field.kind === 'combobox' && result.choices) await fill(field, { choices: result.choices });
+      else if (field.kind === 'combobox') {
+        const wanted = result.choice ?? result.value;
+        await fill(field, { choose: result.choose ?? like(wanted), search: [...new Set([result.search, wanted, String(wanted).split(/[,(]/)[0].trim()].filter(Boolean))] });
+      } else if (result.choice || result.choices) await fill(field, field.options || field.kind !== 'text' ? { choices: result.choices ?? [result.choice] } : { text: shown });
+      else await fill(field, { text: result.value });
+      this.note(field, 'filled', { source, note, value: result.file?.name ?? (current(field) || shown), ...more });
+    } catch (error) {
+      if (error.name !== 'Error' || error instanceof Refused) throw error;
+      const own = field.kind === 'combobox' && decline(field.options ?? []);
+      this.note(field, field.required || !own ? 'failed' : 'skipped', { source, note: error.message, value: current(field), wanted: result.file ? undefined : shown, ...more });
+    }
+  }
+
+  note(field, status, more = {}) {
+    const { label, kind, options, required, maxLength } = field;
+    const item = { id: this.id(field), key: field.key, step: this.stepName(), label: label || 'Unnamed field', kind, options: options?.slice(0, 80), required, maxLength, status, ...more };
+    if (field.kind === 'password') delete item.value;
+    this.items.set(item.id, item);
+    this.report({ items: [...this.items.values()] });
+  }
+
+  /** After filling: is the field really answered, and does the page complain about it? */
+  check(field) {
+    const item = this.items.get(this.id(field));
+    if (!item) return;
+    const now = current(field);
+    if (field.error && field.required) Object.assign(item, { status: 'failed', note: field.error, value: now });
+    else if (this.isTouched(field) && now) Object.assign(item, { status: 'yours', value: now });
+    else if (['ask', 'failed'].includes(item.status) && now && !this.isTouched(field) && item.status === 'failed') item.value = now;
+    else if (item.status === 'filled' && !now && !['file', 'checkbox'].includes(field.kind)) Object.assign(item, { status: 'failed', note: 'The page cleared this field again.' });
+  }
+
+  // --- Documents ---------------------------------------------------------------------------------------------------------------------------------
+
+  async document(what) {
+    const parts = [];
+    let piece = { next: 0 };
+    while (piece.next !== null) {
+      piece = await this.call('file.read', { ...what, offset: piece.next });
+      parts.push(Uint8Array.from(atob(piece.data), letter => letter.charCodeAt(0)));
+    }
+    return new File(parts, piece.name, { type: piece.type });
+  }
+
+  async writeLetter(fields, instruction = '', replace = null) {
+    const refused = this.aiProblem();
+    if (refused) return fields.forEach(field => this.note(field, field.required ? 'ask' : 'skipped', { note: refused }));
+    try {
+      const letter = await this.call('letter.write', { job: this.job, instruction, replace });
+      this.report({ letter });
+      for (const field of fields) {
+        const result = field.kind === 'file' ? { file: await this.document({ letter: letter.path }) } : { value: letter.text.replace(/^#.*\n+/, '') };
+        await this.apply(field, { result, source: 'claude', problems: letter.problems });
+      }
+    } catch (error) { this.claudeFailed(error, fields); }
+  }
+
+  // --- Claude ----------------------------------------------------------------------------------------------------------------------------------------
+
+  aiProblem() {
+    this.noAi ||= forbidsAi(pageText()) || forbidsAi(this.job.text);
+    return this.noAi ? 'This employer asks for answers written without AI, so this one is yours.' : null;
+  }
+
+  claudeFailed(error, fields) {
+    const note = { claude_missing: 'Claude Code is not installed.', claude_signed_out: 'Claude Code is not signed in.' }[error.code] ?? `Claude could not answer: ${error.message}`;
+    this.report({ claude: error.code ?? 'failed' });
+    for (const field of fields) this.note(field, field.required ? 'ask' : 'skipped', { note });
+  }
+
+  async askClaude(fields, extra = {}) {
+    const refused = this.aiProblem();
+    if (refused) return fields.forEach(field => this.note(field, field.required ? 'ask' : 'skipped', { note: refused }));
+    const questions = fields.map(field => ({
+      id: this.id(field), question: field.label, hint: field.hint, options: real(field.options ?? []).slice(0, 60),
+      multiple: field.kind === 'checkboxes', max: field.maxLength, multiline: field.kind === 'textarea', ...extra,
+    }));
+    try {
+      const replies = await this.call('claude.answer', { job: this.job, questions });
+      for (const field of fields) {
+        const reply = replies.find(item => item.id === this.id(field));
+        if (reply?.status !== 'answered') { this.note(field, field.required ? 'ask' : 'skipped', { note: reply?.note || 'Claude had nothing to go on.' }); continue; }
+        const result = field.kind === 'checkboxes' ? this.fromText(field, reply.choices.join('\n')) : this.fromText(field, reply.answer);
+        if (result) await this.apply(field, { result, source: 'claude', problems: reply.problems });
+        else this.note(field, 'ask', { note: `Claude chose "${reply.answer || reply.choices.join(', ')}", which is not one of the options.` });
+      }
+      this.report({ claude: null });
+    } catch (error) { this.claudeFailed(error, fields); }
+  }
+
+  // --- Going on ------------------------------------------------------------------------------------------------------------------------------------------
+
+  /** What on this page still needs the user. */
+  open() {
+    const here = new Map(scan().map(field => [this.id(field), field]));
+    return [...here].map(([id, field]) => ({ item: this.items.get(id), field })).filter(({ item, field }) => item
+      && ((['ask', 'failed'].includes(item.status) && (field.required || item.status === 'failed') && !(this.isTouched(field) && current(field)))
+        || (field.required && !current(field) && field.kind !== 'file') || (item.source === 'claude' && item.problems?.length)));
+  }
+
+  async advance() {
+    const open = this.open();
+    const next = nextButton();
+    const count = open.length === 1 ? 'One answer needs' : `${open.length} answers need`;
+    if (open.length) return this.say('needs_you', `${count} you. ${next?.final === false ? `Then press ${next.text}.` : ''}`.trim(), { open: open.map(({ item }) => item.id) });
+    if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
+    if (next.final) {
+      await this.call('application.record', { job: this.brief(), state: 'ready' });
+      next.button.scrollIntoView({ block: 'center' });
+      return this.say('ready', `Everything is filled in. Read it once more, then press ${next.text}.`, { open: [] });
+    }
+    if (!this.settings.autopilot || !next.sure) {
+      return this.say('needs_you', next.sure ? `This page is done. Press ${next.text} when you are ready.` : `This page is done. "${next.text}" might already send the application, so I leave it to you.`, { open: [] });
+    }
+    const before = this.signature(scan()), step = this.stepName(), old = pageErrors().join('\n');
+    this.say('working', `Going on to the next step`, { open: [] });
+    pressNext(next.button);
+    const moved = await until(() => this.stopped || this.signature(scan()) !== before || (pageErrors().length && pageErrors().join('\n') !== old), 20_000, 200);
+    if (this.stopped) return;
+    await settled();
+    const errors = pageErrors();
+    if (this.stepName() === step && errors.length && errors.join('\n') !== old) {
+      for (const field of scan()) this.check(field);
+      return this.say('needs_you', `The site did not accept this page: ${oneLine(errors[0])}`, { open: this.open().map(({ item }) => item.id) });
+    }
+    if (!moved) return this.say('needs_you', `I pressed ${next.text}, but the page did not change. Please have a look.`);
+    this.nudge = true;
+  }
+
+  // --- Requests from the side panel ----------------------------------------------------------------------------------------------------------------------------
+
+  find(id) { return scan().find(field => this.id(field) === id); }
+
+  /** Put the user's own text into a field, and keep it for next time if they want that. */
+  async put({ id, value, remember, everywhere }) {
+    const field = this.find(id);
+    if (!field) throw new Error('That field is not on this page any more.');
+    if (field.kind === 'combobox') await this.loadOptions(field);
+    const result = this.fromText(field, value);
+    if (!result) throw new Error('The field has no such option.');
+    await this.apply(field, { result, source: 'you' });
+    if (this.items.get(id).status !== 'filled') throw new Error(this.items.get(id).note);
+    field.elements.forEach(element => this.touched.add(element));
+    if (remember) await this.call('answers.save', { question: field.label, answer: value, company: everywhere ? '' : this.job.company });
+    this.refresh();
+  }
+
+  async rewrite({ id, instruction }) {
+    const field = this.find(id), previous = this.items.get(id);
+    if (!field) throw new Error('That field is not on this page any more.');
+    this.say('writing', 'Claude is rewriting an answer');
+    await this.askClaude([field], { instruction, previous: previous.value });
+    this.refresh();
+  }
+
+  async reviseLetter({ instruction, path }) {
+    this.say('writing', 'Claude is revising the cover letter');
+    const fields = scan().filter(field => this.items.get(this.id(field))?.source === 'claude' && (field.kind === 'file' || /cover letter/i.test(field.label)));
+    await this.writeLetter(fields, instruction, path);
+    this.refresh();
+  }
+
+  /** Update the counts after a change, without moving on. */
+  refresh() {
+    const open = this.open(), next = nextButton();
+    this.say(open.length ? 'needs_you' : next?.final ? 'ready' : 'needs_you', open.length ? `${open.length === 1 ? 'One answer needs' : `${open.length} answers need`} you.`
+      : next?.final ? `Everything is filled in. Read it once more, then press ${next.text}.` : 'This page is done. Press Continue here or go on yourself.', { open: open.map(({ item }) => item.id) });
+  }
+
+  show({ id }) {
+    const field = this.find(id);
+    if (!field) return;
+    field.wrapper.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    field.wrapper.animate([{ outline: '3px solid #2f6f4f', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], { duration: 1800 });
+  }
+}

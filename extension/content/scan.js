@@ -1,6 +1,5 @@
 // Finds the questions on the page: which control, what it asks, what the choices are.
 
-import { SENSITIVE } from './match.js';
 import { all, ancestors, closest, inside, oneLine, parent, referenced, textOf, visible, walk } from './dom.js';
 import { real } from './options.js';
 import { plain } from './text.js';
@@ -28,7 +27,9 @@ function kindOf(element) {
   if (role === 'radio' || element.type === 'radio') return 'radio';
   if (role === 'checkbox' || role === 'switch' || element.type === 'checkbox') return 'checkbox';
   if (element.nodeName === 'TEXTAREA' || element.isContentEditable) return 'textarea';
-  if (element.type === 'file' || element.type === 'password' || element.type === 'date' || element.type === 'month') return element.type;
+  if (element.type === 'month') return 'date';
+  if (['file', 'password', 'date'].includes(element.type)) return element.type;
+  if (element.getAttribute('data-automation-id') === 'searchBox') return 'combobox';
   if (element.getAttribute('aria-autocomplete') === 'list' || element.getAttribute('aria-haspopup') === 'listbox') return 'combobox';
   return 'text';
 }
@@ -79,6 +80,12 @@ function ownLabel(element) {
   if (pointed) return pointed;
   const labels = oneLine([...(element.labels ?? [])].map(label => textOf(label, { skip })).join(' '));
   return labels || oneLine(element.getAttribute('aria-label'));
+}
+
+function groupLabel(box) {
+  const legend = box.matches('fieldset') && box.querySelector(':scope > legend');
+  if (legend) return oneLine(textOf(legend));
+  return box.hasAttribute('aria-labelledby') || box.hasAttribute('aria-label') ? ownLabel(box) : null;
 }
 
 /** Texts above and around a control, for forms that don't tie labels to controls. */
@@ -142,7 +149,8 @@ function sectionOf(element) {
 
 const optionText = element => cleanLabel(ownLabel(element) || textOf(parent(element)) || element.value || '');
 
-function choiceGroups(list) {
+/** controls: everything on the page, to tell a list of checkboxes from a section that happens to contain some. */
+function choiceGroups(list, controls) {
   const groups = new Map();
   const names = {};
   for (const { element } of list) if (element.name) names[element.type + element.name] = (names[element.type + element.name] ?? 0) + 1;
@@ -151,6 +159,7 @@ function choiceGroups(list) {
     const byName = element.name && names[element.type + element.name] > 1 ? element.type + element.name + (element.form?.id ?? '') : null;
     const box = [...ancestors(element)].slice(0, 6).find(up => {
       if (!up.matches('fieldset, [role="group"], [role="radiogroup"], ul, ol, [data-field-path]')) return false;
+      if (controls.filter(other => !list.includes(other) && inside(other.element, up)).length > 1) return false;   // one: "Other: ____"
       const all = list.filter(other => inside(other.element, up)).map(other => optionText(other.element).length);
       return all.length > 1 && all.reduce((sum, size) => sum + size) / all.length < 90;   // longer: separate statements
     });
@@ -185,8 +194,8 @@ export function scan(root = document) {
   const choices = list.filter(({ element, kind }) => (kind === 'radio' || kind === 'checkbox') && !inPair(element));
   const groups = [
     ...list.filter(({ element, kind }) => kind !== 'radio' && kind !== 'checkbox' && !inPair(element)).map(({ element, kind }) => ({ kind, elements: [element] })),
-    ...choiceGroups(choices.filter(({ kind }) => kind === 'radio')).map(elements => ({ kind: 'radio', elements })),
-    ...choiceGroups(choices.filter(({ kind }) => kind === 'checkbox')).map(elements => ({ kind: 'checkboxes', elements })),
+    ...choiceGroups(choices.filter(({ kind }) => kind === 'radio'), list).map(elements => ({ kind: 'radio', elements })),
+    ...choiceGroups(choices.filter(({ kind }) => kind === 'checkbox'), list).map(elements => ({ kind: 'checkboxes', elements })),
     ...pairs.map(([, elements]) => ({ kind: 'buttons', elements })),
   ].sort((a, b) => (a.elements[0].compareDocumentPosition(b.elements[0]) & Node.DOCUMENT_POSITION_PRECEDING ? 1 : -1));
   const boxes = wrappers(groups);
@@ -203,7 +212,7 @@ export function scan(root = document) {
       const isOption = node => elements.some(element => node === element || [...(element.labels ?? [])].includes(node)) || (node.matches('label') && elements.some(element => inside(element, node)));
       const box = elements.length > 1 ? common(elements) : parent(first);
       const named = [box, ...ancestors(box)].slice(0, 5).filter(up => inside(up, wrapper))
-        .map(up => usable(up.matches('fieldset') && up.querySelector(':scope > legend') ? oneLine(textOf(up.querySelector(':scope > legend'))) : up.hasAttribute('aria-labelledby') || up.hasAttribute('aria-label') ? ownLabel(up) : null)).find(Boolean);
+        .map(up => usable(groupLabel(up))).find(Boolean);
       field.options = kind === 'buttons' ? elements.map(element => oneLine(element.textContent)) : elements.map(optionText);
       raw = named ?? nearbyLabel(wrapper, first, isOption);
       if (kind === 'checkboxes' && elements.length === 1 && (!raw || cleanLabel(raw) === field.options[0])) {
@@ -213,8 +222,9 @@ export function scan(root = document) {
     } else {
       field.part = partOf(first);
       const own = field.part ? null : usable(ownLabel(first));
-      const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], fieldset') : null;
-      const outer = group && inside(group, wrapper) ? usable(ownLabel(group)) : null;
+      // "Month" alone says little: its label is that of the box around month and year
+      const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], [role="group"][aria-label], fieldset') : null;
+      const outer = group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
       raw = (first.type === 'file' ? outer ?? nearbyLabel(wrapper, first) ?? own : own ?? outer ?? nearbyLabel(wrapper, first))
         ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/[_\-[\].]+/g, ' ');
       if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
@@ -267,15 +277,15 @@ export function isOn(element) {
 function chosen({ element, wrapper }) {
   if (element.nodeName === 'BUTTON') {
     const text = oneLine(element.textContent);
-    return GENERIC.test(text) ? '' : text;
+    return real([text])[0] ?? '';
   }
   const box = closest(element, '.select__control, [class*="-control"], [data-automation-id="multiSelectContainer"]') ?? wrapper;
   const shown = [...box.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value__label" i], [data-automation-id="selectedItem"]')].map(node => oneLine(textOf(node))).filter(Boolean);
   return shown.length ? shown.join(', ') : oneLine(element.value);
 }
 
-/** The field as plain data, for the side panel and for Claude. */
+/** The field as plain data. */
 export function describe(field) {
   const { key, kind, label, hint, required, options, section, part, maxLength, error } = field;
-  return { key, kind, label, hint, required, options, section, part, maxLength, error, value: SENSITIVE.test(label) && kind === 'text' ? '' : current(field) };
+  return { key, kind, label, hint, required, options, section, part, maxLength, error, value: kind === 'password' ? '' : current(field) };
 }

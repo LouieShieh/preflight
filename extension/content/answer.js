@@ -3,7 +3,7 @@
 // Results: {value} text to type, {choice} or {choices} options to select, {file} a document, {skip} leave it empty,
 // {ask} only the user can answer this, or null: nobody here knows, treat it as an open question.
 
-import { SENSITIVE, classify } from './match.js';
+import { classify, isSensitive } from './match.js';
 import * as pickers from './options.js';
 import { formatDate, overlap, parseDate, plain } from './text.js';
 
@@ -221,7 +221,11 @@ export function answer(field, context) {
     case 'experience.current_company': return text(now.company);
     case 'experience.current_title': return text(now.title);
     case 'skills': return options && field.kind !== 'combobox' ? null : { choices: profile.skills ?? [], value: (profile.skills ?? []).join(', ') };
-    case 'languages': return options ? { choices: (profile.languages ?? []).map(name => pickers.pick(options, name)).filter(Boolean) } : text((profile.languages ?? []).join(', '));
+    case 'languages': {
+      if (!options) return text((profile.languages ?? []).join(', '));
+      const mine = (profile.languages ?? []).map(name => pickers.pick(options, name)).filter(Boolean);
+      return mine.length ? { choices: field.kind === 'checkboxes' ? mine : mine.slice(0, 1) } : null;
+    }
     case 'date.today': return context.today ? { value: formatDate(context.today, field.kind === 'date' ? 'yyyy-mm-dd' : field.hint ?? '') } : null;
     default: return null;
   }
@@ -229,7 +233,5 @@ export function answer(field, context) {
 
 /** May Claude see this question? A legal or personal one without a stored answer always goes to the user. */
 export function mayAskClaude(field) {
-  const key = classify(field) ?? '';
-  return !SENSITIVE.test(field.label) && !/^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government|relatives)$/.test(key)
-    && !['file', 'date'].includes(field.kind);
+  return !isSensitive(field) && !['file', 'date', 'password'].includes(field.kind);
 }
