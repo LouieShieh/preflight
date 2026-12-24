@@ -338,7 +338,7 @@ function chosen({ element, wrapper }) {
     return real([text])[0] ?? '';
   }
   const box = closest(element, '.select__control, [class*="-control"], [data-automation-id="multiSelectContainer"]') ?? wrapper;
-  const shown = [...box.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value__label" i], [data-automation-id="selectedItem"]')].map(node => oneLine(textOf(node))).filter(Boolean);
+  const shown = [...box.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value__label" i], [class*="selection-item"]:not([class*="selection-item-"]), [data-automation-id="selectedItem"]')].map(node => oneLine(textOf(node))).filter(Boolean);
   return shown.length ? shown.join(', ') : oneLine(element.value);
 }
 

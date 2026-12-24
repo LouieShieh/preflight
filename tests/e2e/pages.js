@@ -16,7 +16,7 @@ export const routes = {
   // Tries to submit as soon as the e-mail address is in
   '/eager': () => wrap('Apply', `<form id="f">${input('name', 'Full name')}${input('email', 'Email')}<button>Submit application</button></form><script>window.sent = 0; f.onsubmit = e => { e.preventDefault(); sent++; }; email.onchange = () => f.requestSubmit();</script>`),
   '/careful': () => wrap('Apply', `<form>${input('name', 'Full name')}${input('phone', 'Phone')}${input('color', 'Favorite color')}<p>We kindly ask that you do not use AI to write your responses.</p><p><label for="why">Why us? *</label><textarea id="why" required></textarea></p><button>Submit</button></form>`),
-  '/job': () => wrap('Intern at Acme', '<h1>Intern</h1><p>Sort parcels.</p><a href="/form" target="_blank" role="button">Apply now</a>'),
+  '/job': () => wrap('Intern at Acme', '<h1>Intern</h1><p>Sort parcels.</p><p><label for="match">See how well you match</label><input id="match" type="file"></p><a href="/form" target="_blank" role="button">Apply now</a>'),
   '/popup': () => wrap('Intern at Acme', '<h1>Intern</h1><p>Sort parcels.</p><button onclick="window.open(`/vague`)">Apply now</button>'),
   '/form': () => wrap('Apply', `<h1>Apply</h1><form action="/two">${input('name', 'Full name')}${input('email', 'Email')}<p>Step 1 of 2</p><button>Continue</button></form>`),
   '/two': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('phone', 'Phone')}<p>Step 2 of 2</p><button>Continue</button></form>`),
@@ -30,6 +30,7 @@ export const routes = {
   // The button that opens the form is already called Submit Application
   '/cover': () => wrap('Intern at Acme', `<h1>Intern</h1><p>Sort parcels.</p><div id="box"><button onclick="window.pressed = 1; box.innerHTML = document.getElementById('form').innerHTML">Submit Application</button></div><template id="form"><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit Application</button></form></template>`),
   '/account': () => wrap('Careers', account),
+  '/restless': () => wrap('Apply', `<form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit</button></form><script>document.getElementById('email').onchange = () => location.reload();</script>`),
   '/wall': () => wrap('Just a moment...', '<p>Verifying you are human. This may take a few seconds.</p>'),
 };
 /** A site with accounts. /account?verify wants the e-mail address confirmed before the first sign-in. */

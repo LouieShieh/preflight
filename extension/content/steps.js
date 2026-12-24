@@ -78,7 +78,7 @@ export function pageKind(fields) {
   if (byId('applyManually')) return 'job';
   if (fields.length > 1) return 'form';
   const next = nextButton();
-  if (fields.length === 1) return applyButton() && !next?.sure ? 'job' : 'form';
+  if (fields.length === 1) return applyButton() && (!next?.sure || next.button === applyButton()) ? 'job' : 'form';
   if (next?.final && !applyButton()) return 'review';
   if (applyButton()) return 'job';
   return next?.sure ? 'form' : 'other';

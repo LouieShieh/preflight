@@ -49,6 +49,7 @@ describe('a whole form', () => {
     assert.deepEqual(await page.evaluate('[work_yes, work_no, referred_yes, referred_no].map(box => box.checked)'), [true, false, false, false]);
     assert.equal(await page.evaluate('transcript.files[0]?.name'), 'Ada_Resume.pdf', 'accept="pdf" without a dot');
     assert.deepEqual(await page.evaluate('[employer.value, from.value.slice(0, 7)]'), ['Analytical Engines', '2026-10'], 'the start of that job, not of the internship');
+    assert.equal(await page.evaluate('boss.value'), '', 'nobody makes up a supervisor');
     // Two choices without any text: never guess
     assert.equal(await page.evaluate('document.querySelectorAll("[name=color]:checked").length'), 0);
     assert.match(label(run, 'Pick a color').note, /can't read the choices/);

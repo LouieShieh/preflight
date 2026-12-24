@@ -87,6 +87,12 @@ describe('getting around', () => {
     assert.equal(label(await world.rest(page, ['ready']), 'Full name').value, 'Ada Lovelace');
   });
 
+  test('gives up on a page that keeps reloading', async () => {
+    const page = await world.open(world.url('jobs.lever.co', '/restless'));
+    await world.start(page);
+    assert.match((await world.rest(page)).message, /keeps reloading itself/);
+  });
+
   test('stops at a wall that checks for humans', async () => {
     const page = await world.open(world.url('jobs.acme.com', '/wall'));
     await world.start(page);

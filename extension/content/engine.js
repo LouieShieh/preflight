@@ -224,8 +224,13 @@ export class Engine {
       if (!this.settings.write_letters && !field.required) return { result: { skip: 'Cover letters are turned off' } };
       return 'letter';
     }
+    if (result?.file === 'resume' && !field.required && /\b(import|autofill|auto-fill|prefill|parse)\b/i.test(field.label) && scan().some(other => other.kind === 'file' && other.key !== field.key && answer(other, context)?.file === 'resume')) {
+      return { result: { skip: 'Not needed: Preflight fills in the form itself' } };
+    }
     if (result) return { result, source: 'profile' };
     if (saved) { const similar = this.fromText(field, saved.answer); if (similar) return { result: similar, source: 'saved', note: `From your answer to "${saved.question}"` }; }
+    // Who the supervisor was or why a job ended: only the user knows
+    if (field.section) return { result: field.required ? { ask: 'Your profile says nothing about this.' } : { skip: 'Not in your profile' } };
     if (current(field)) return { result: { skip: 'The page had already filled this in' } };
     if (field.kind === 'file') return { result: field.required ? { ask: 'I have no document for this.' } : { skip: 'Optional' } };
     if (field.kind === 'checkbox') return { result: field.required ? { ask: 'Please read this and tick it yourself.' } : { skip: 'Optional' } };
@@ -374,7 +379,7 @@ export class Engine {
     if (open.length) return this.say('needs_you', `${count} you. ${next?.final === false ? `Then press ${next.text}.` : ''}`.trim(), { open: open.map(({ item }) => item.id) });
     if (!next && !scan().length) return this.say('needs_you', 'The form is gone from this page. Reload it, and Preflight fills it in again.');
     if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
-    if (next.final && !this.items.size) return this.say('needs_you', `I see no questions here. If ${next.text} opens the form, press it, and Preflight fills it in.`, { opening: true });
+    if (next.final && ![...this.items.values()].some(item => item.status !== 'skipped')) return this.say('needs_you', `I see no questions here. If ${next.text} opens the form, press it, and Preflight fills it in.`, { opening: true });
     if (next.final) {
       await this.call('application.record', { job: this.brief(), state: 'ready' });
       next.button.scrollIntoView({ block: 'center' });

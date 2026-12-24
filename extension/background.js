@@ -47,7 +47,12 @@ async function resume(tabId) {
   if (!run?.active) return;
   const best = await bestFrame(tabId);
   if (!best || best.running) return;
-  await change(tabId, run => run && { ...run, frameId: best.frameId });
+  // Some pages reload themselves when they don't like an answer. Filling them in again and again helps nobody.
+  const { url } = await chrome.tabs.get(tabId), now = Date.now();
+  const loads = [...(run.loads ?? []).filter(load => load.url === url && now - load.at < 30_000), { url, at: now }];
+  const stuck = loads.length > 4;
+  await change(tabId, run => run && { ...run, frameId: best.frameId, loads, ...(stuck && { active: false, phase: 'needs_you', message: 'This page keeps reloading itself, so I stopped. Fill it in yourself, or start again later.' }) });
+  if (stuck) return;
   await ask(tabId, best.frameId, 'start', { saved: { job: run.job, items: run.items, phase: run.phase, tries: run.tries } });
 }
 
