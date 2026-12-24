@@ -3,6 +3,8 @@
 import base64
 import mimetypes
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from . import __version__, letters, profile
@@ -110,6 +112,14 @@ class Service:
         return {"name": path.name, "type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
                 "size": size, "next": offset + len(data) if offset + len(data) < size else None,
                 "data": base64.b64encode(data).decode()}
+
+    def do_file_choose(self, folder=False):
+        """Let the user pick a file in the system's own dialog. None when they cancel."""
+        if sys.platform != "darwin":
+            raise ServiceError("invalid", "type the path instead; the file dialog needs macOS")
+        ask = f'POSIX path of (choose {"folder" if folder else "file"})'
+        done = subprocess.run(["/usr/bin/osascript", "-e", "activate", "-e", ask], capture_output=True, text=True)
+        return done.stdout.strip() or None
 
     # --- Accounts ------------------------------------------------------------------------------------------------
 

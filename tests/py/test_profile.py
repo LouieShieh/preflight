@@ -14,6 +14,14 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(p.get(me, "auth.authorized_in"), ["United States", "Canada"])
         self.assertIsNone(p.get(me, "education[3].school"))
 
+    def test_set_a_whole_list(self):
+        me = {"education": [{"school": "Old"}]}
+        p.put(me, "education", [{"school": "New", "end": "2028-12"}, {"school": "", "end": ""}])
+        self.assertEqual(me["education"], [{"school": "New", "end": "2028-12"}])
+        with self.assertRaises(p.ProfileError):
+            p.put(me, "education", [{"school": "New", "end": "next year"}])
+        self.assertEqual(me["education"][0]["end"], "2028-12")
+
     def test_yes_no_blank(self):
         me = {}
         self.assertIs(p.put(me, "auth.needs_sponsorship", "Yes"), True)

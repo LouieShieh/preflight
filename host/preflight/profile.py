@@ -73,8 +73,22 @@ def get(profile, path, default=None):
     return value
 
 
+def rows(name, value):
+    """A checked copy of a whole list such as "education". Empty entries are dropped."""
+    result = {}
+    for row in value or []:
+        if any(row.values()):
+            index = len(result.get(name, []))
+            for key, item in row.items():
+                put(result, f"{name}[{index}].{key}", item)
+    return result.get(name, [])
+
+
 def put(profile, path, value):
-    """Set one value after checking it against the schema. Returns the stored value."""
+    """Set one value, or a whole list, after checking it against the schema. Returns the stored value."""
+    if path in LISTS:
+        profile[path] = rows(path, value)
+        return profile[path]
     name, index, key = _parts(path)
     field = FIELDS.get(f"{name}[].{key}" if name else key)
     if field is None:
@@ -113,11 +127,7 @@ def check(profile):
         if "[]" not in path and get(profile, path) is not None:
             put(result, path, get(profile, path))
     for name in LISTS:
-        rows = [row for row in profile.get(name) or [] if any(row.values())]
-        result[name] = []
-        for index, row in enumerate(rows):
-            for key, value in row.items():
-                put(result, f"{name}[{index}].{key}", value)
+        result[name] = rows(name, profile.get(name))
     known = {path.split(".")[0].split("[")[0] for path in FIELDS}
     unknown = set(profile) - known
     if unknown:

@@ -20,3 +20,6 @@ preflight = "preflight.cli:main"
 [tool.setuptools]
 package-dir = {"" = "host"}
 packages = ["preflight"]
+
+[tool.setuptools.package-data]
+preflight = ["schema.json"]

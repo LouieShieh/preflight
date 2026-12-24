@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the helper's command line from this folder, without installing a package.
+here=$(cd "$(dirname "$0")" && pwd)
+PYTHONPATH="$here/host" exec "${PYTHON:-python3}" -m preflight "$@"
