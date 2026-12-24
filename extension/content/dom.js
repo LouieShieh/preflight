@@ -1,10 +1,19 @@
 // Reading the page: walking through shadow roots, visibility, and the text a person would see.
 
-export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+/**
+ * Chrome slows down timers in tabs you are not looking at, to one a second and later one a minute. Messages from the
+ * background worker are not slowed down, so while the tab is hidden the worker keeps the time.
+ */
+export async function sleep(ms) {
+  if (document.hidden && globalThis.chrome?.runtime?.id) {
+    try { await chrome.runtime.sendMessage({ type: 'sleep', ms }); return; } catch { /* the extension was reloaded */ }
+  }
+  await new Promise(resolve => setTimeout(resolve, ms));
+}
 
-/** Wait until check() returns something truthy and return it, or null after the time is up. */
+/** Wait until check() returns something truthy and return it, or null after the time is up. A hidden page reacts more slowly. */
 export async function until(check, ms = 3000, every = 60) {
-  for (const end = Date.now() + ms; ;) {
+  for (const end = Date.now() + ms + (document.hidden ? 1500 : 0); ;) {
     const found = check();
     if (found) return found;
     if (Date.now() > end) return null;
@@ -13,15 +22,13 @@ export async function until(check, ms = 3000, every = 60) {
 }
 
 /** Wait until the page has not changed for `quiet` ms, at most `ms`. */
-export function settled(quiet = 250, ms = 4000) {
-  return new Promise(resolve => {
-    let timer;
-    const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(limit); resolve(); };
-    const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(finish, quiet); });
-    const limit = setTimeout(finish, ms);
-    observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
-    timer = setTimeout(finish, quiet);
-  });
+export async function settled(quiet = 250, ms = 4000) {
+  const end = Date.now() + ms;
+  let last = Date.now();
+  const observer = new MutationObserver(() => { last = Date.now(); });
+  observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  while (Date.now() < end && Date.now() - last < quiet) await sleep(quiet - (Date.now() - last));
+  observer.disconnect();
 }
 
 export function shadowOf(element) {
