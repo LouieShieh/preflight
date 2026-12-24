@@ -1,0 +1,101 @@
+{
+  "sections": [
+    { "id": "you", "title": "You", "fields": [
+      { "key": "name.first", "label": "Legal first name", "type": "text" },
+      { "key": "name.middle", "label": "Middle name", "type": "text" },
+      { "key": "name.last", "label": "Legal last name", "type": "text" },
+      { "key": "name.preferred", "label": "Preferred first name", "type": "text" },
+      { "key": "contact.email", "label": "Email", "type": "text" },
+      { "key": "contact.phone", "label": "Phone, without country code", "type": "text" },
+      { "key": "contact.phone_country", "label": "Phone country", "type": "text", "default": "United States" },
+      { "key": "contact.phone_type", "label": "Phone type", "type": "text", "default": "Mobile" },
+      { "key": "links.linkedin", "label": "LinkedIn", "type": "text" },
+      { "key": "links.github", "label": "GitHub", "type": "text" },
+      { "key": "links.website", "label": "Website or portfolio", "type": "text" }
+    ] },
+    { "id": "address", "title": "Address", "fields": [
+      { "key": "address.line1", "label": "Street address", "type": "text" },
+      { "key": "address.line2", "label": "Apartment, room or hall", "type": "text" },
+      { "key": "address.city", "label": "City", "type": "text" },
+      { "key": "address.state", "label": "State", "type": "text", "help": "Full name, e.g. Maryland" },
+      { "key": "address.postal", "label": "ZIP or postal code", "type": "text" },
+      { "key": "address.county", "label": "County", "type": "text" },
+      { "key": "address.country", "label": "Country", "type": "text", "default": "United States" }
+    ] },
+    { "id": "auth", "title": "Work authorization", "note": "These answers are never guessed. If one is blank, Preflight stops and asks you.", "fields": [
+      { "key": "auth.authorized_in", "label": "Countries where you may legally work", "type": "list" },
+      { "key": "auth.needs_sponsorship", "label": "Will you need visa sponsorship, now or later?", "type": "yesno" },
+      { "key": "auth.status", "label": "Current status", "type": "text", "help": "e.g. F-1 student" },
+      { "key": "auth.citizenship", "label": "Country of citizenship", "type": "text" },
+      { "key": "auth.us_person", "label": "Are you a U.S. person? (citizen, green card holder, refugee, asylee)", "type": "yesno" },
+      { "key": "auth.clearance", "label": "Do you hold a U.S. security clearance?", "type": "yesno" }
+    ] },
+    { "id": "availability", "title": "Availability", "fields": [
+      { "key": "availability.start", "label": "Earliest start", "type": "date" },
+      { "key": "availability.end", "label": "Latest end", "type": "date" },
+      { "key": "availability.relocate", "label": "Willing to relocate?", "type": "yesno" },
+      { "key": "availability.onsite", "label": "Willing to work on site or hybrid?", "type": "yesno" },
+      { "key": "availability.travel", "label": "Willing to travel for work?", "type": "yesno" },
+      { "key": "availability.over_18", "label": "18 or older?", "type": "yesno" },
+      { "key": "availability.salary", "label": "Expected pay", "type": "text", "help": "Used for free-text pay questions. Leave blank to be asked each time." }
+    ] },
+    { "id": "history", "title": "Questions employers repeat", "fields": [
+      { "key": "history.source", "label": "How did you hear about us? (first one the form offers)", "type": "list", "default": ["Company website", "Career site", "Job board", "Internet", "Other"] },
+      { "key": "history.worked_here", "label": "Worked for the company before?", "type": "yesno", "help": "Companies in your experience list are always answered Yes." },
+      { "key": "history.relatives", "label": "Related to or close with someone at the company?", "type": "yesno" },
+      { "key": "history.noncompete", "label": "Bound by a non-compete or similar agreement?", "type": "yesno" },
+      { "key": "history.government", "label": "Current or former government employee?", "type": "yesno" },
+      { "key": "history.convicted", "label": "Criminal conviction?", "type": "yesno" },
+      { "key": "history.sms", "label": "Accept text messages from recruiters?", "type": "yesno" },
+      { "key": "history.talent_pool", "label": "Be considered for other roles or join talent communities?", "type": "yesno" }
+    ] },
+    { "id": "eeo", "title": "Voluntary questions", "note": "Blank means \"decline to answer\". Employers may not use these in hiring decisions.", "fields": [
+      { "key": "eeo.gender", "label": "Gender", "type": "text" },
+      { "key": "eeo.pronouns", "label": "Pronouns", "type": "text" },
+      { "key": "eeo.race", "label": "Race or ethnicity", "type": "text" },
+      { "key": "eeo.hispanic", "label": "Hispanic or Latino", "type": "text" },
+      { "key": "eeo.orientation", "label": "Sexual orientation", "type": "text" },
+      { "key": "eeo.transgender", "label": "Transgender", "type": "text" },
+      { "key": "eeo.veteran", "label": "Veteran status", "type": "text" },
+      { "key": "eeo.disability", "label": "Disability", "type": "text" }
+    ] },
+    { "id": "education", "title": "Education", "list": "education", "item": "School", "fields": [
+      { "key": "school", "label": "School", "type": "text" },
+      { "key": "degree", "label": "Degree", "type": "text", "help": "e.g. Bachelor of Science" },
+      { "key": "major", "label": "Major", "type": "text" },
+      { "key": "minor", "label": "Minor", "type": "text" },
+      { "key": "gpa", "label": "GPA", "type": "text" },
+      { "key": "start", "label": "Start", "type": "month" },
+      { "key": "end", "label": "Graduation (or expected)", "type": "month" },
+      { "key": "year", "label": "Class year now", "type": "text", "help": "Freshman, Sophomore, Junior or Senior" }
+    ] },
+    { "id": "experience", "title": "Experience", "list": "experience", "item": "Job", "fields": [
+      { "key": "company", "label": "Company", "type": "text" },
+      { "key": "title", "label": "Title", "type": "text" },
+      { "key": "location", "label": "Location", "type": "text" },
+      { "key": "start", "label": "Start", "type": "month" },
+      { "key": "end", "label": "End (blank if you still work there)", "type": "month" },
+      { "key": "description", "label": "Description", "type": "longtext" }
+    ] },
+    { "id": "skills", "title": "Skills and languages", "fields": [
+      { "key": "skills", "label": "Skills", "type": "list" },
+      { "key": "languages", "label": "Languages, best first", "type": "list" }
+    ] },
+    { "id": "documents", "title": "Documents", "note": "Files stay where they are; Preflight only reads them.", "fields": [
+      { "key": "documents.resume", "label": "Résumé", "type": "path" },
+      { "key": "documents.transcript", "label": "Transcript", "type": "path" },
+      { "key": "documents.cover_letters", "label": "Folder for cover letters", "type": "path", "help": "Each company gets its own subfolder." },
+      { "key": "documents.facts", "label": "Facts about you (Markdown)", "type": "path", "help": "What Claude may draw on. One fact per paragraph or bullet." },
+      { "key": "documents.style", "label": "Writing rules (Markdown)", "type": "path" }
+    ] },
+    { "id": "settings", "title": "Behavior", "fields": [
+      { "key": "settings.autopilot", "label": "Go to the next page by itself?", "type": "yesno", "default": true },
+      { "key": "settings.create_accounts", "label": "Create accounts when a site requires one?", "type": "yesno", "default": true },
+      { "key": "settings.accept_terms", "label": "Tick a site's terms when creating an account?", "type": "yesno", "default": false, "help": "If No, Preflight stops so you can read and tick them." },
+      { "key": "settings.write_letters", "label": "Write a cover letter when the form has a place for one?", "type": "yesno", "default": true },
+      { "key": "settings.model", "label": "Claude model", "type": "text", "default": "claude-opus-5-6" },
+      { "key": "settings.effort", "label": "Effort (low, medium, high)", "type": "text", "default": "medium" },
+      { "key": "settings.tracker_row", "label": "Columns for your tracker", "type": "list", "default": ["{company}", "{title}", "{url}", "{applied}", "{follow_up}"], "help": "Copied as one tab-separated row. Also: {ats} {location} {letter}" }
+    ] }
+  ]
+}
