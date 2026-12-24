@@ -234,6 +234,17 @@ export function pickState(options, state) {
   return real(options).find(option => plain(option) === short?.toLowerCase()) ?? pick(options, short && STATES[short], state);
 }
 
+/** "College Park, MD, USA" for {city: 'College Park', state: 'Maryland'}. Another state's city of that name doesn't count. */
+export function pickPlace(options, { city, state }) {
+  if (!city) return null;
+  const mine = Object.keys(STATES).find(key => STATES[key].toLowerCase() === plain(state) || key.toLowerCase() === plain(state));
+  const here = real(options).filter(option => bare(option) === bare(city) || bare(option).startsWith(`${bare(city)} `));
+  const names = option => option.split(',').slice(1).map(part => part.replace(/\d+/g, '').trim());
+  const right = here.filter(option => names(option).some(part => part === mine || plain(part) === plain(STATES[mine] ?? state)));
+  if (right.length) return right.sort((a, b) => a.length - b.length)[0];
+  return only(here.filter(option => !names(option).some(part => part in STATES || Object.values(STATES).includes(part))));
+}
+
 const COUNTRIES = [['United States', 'United States of America', 'USA', 'US'], ['United Kingdom', 'UK', 'Great Britain'],
   ['China', "People's Republic of China", 'Mainland China', 'China Mainland', 'Chinese'], ['South Korea', 'Korea, Republic of', 'Republic of Korea']];
 
@@ -266,5 +277,5 @@ export function pickSource(options, wanted, company = '') {
     const option = pick(list.filter(item => bare(item) === bare(text)), text) ?? own ?? found[0] ?? pick(list, text);
     if (option) return option;
   }
-  return null;
+  return pick(options, 'Other');   // true for any source that is not in the list
 }

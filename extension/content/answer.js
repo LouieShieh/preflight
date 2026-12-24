@@ -130,9 +130,18 @@ function entry(key, item, field) {
 
 const inList = (list, name) => (list ?? []).some(item => name && item.company && overlap(item.company, name) >= 0.6);
 
+const OPEN = /\b(list|which|what|when|describe|explain|specify|provide|state your|name (of|the))\b/;
+
 /** The answer for one field. context: {profile, job, today} */
 export function answer(field, context) {
-  const key = classify(field);
+  const result = byKey(classify(field), field, context);
+  // "List the countries of which you are a citizen" is about the same thing as "Are you a citizen?", but "No" is no answer to it
+  const asked = plain(field.label).split(/\bif (yes|no|so|not)\b/)[0];
+  if (/^(Yes|No)$/.test(result?.value) && OPEN.test(asked) && !/yes or no|yes\/no|y\/n/.test(asked)) return { ask: 'This needs more than yes or no.' };
+  return result;
+}
+
+function byKey(key, field, context) {
   const { profile, job = {} } = context;
   const get = path => lookup(profile, path);
   const options = CHOICE.includes(field.kind) ? field.options ?? [] : null;
@@ -182,7 +191,8 @@ export function answer(field, context) {
       return yesNo(get(key), field);
     case 'history.applied_before': return context.appliedBefore ? yesNo(true, field) : { ask: 'Preflight has no record of an earlier application here.' };
     case 'history.referred': return { ask: 'Did someone refer you?' };
-    case 'history.source': return options ? choose(pickers.pickSource(options, get(key) ?? [], job.company)) : text(get(key)?.[0]);
+    case 'history.referrer': return field.required ? { ask: 'Did someone refer you?' } : { skip: 'Only if someone referred you' };
+    case 'history.source': return options ? choose(pickers.pickSource(options, get(key) ?? [], job.company)) ?? { ask: 'None of the choices is in your list of sources.' } : text(get(key)?.[0]);
 
     case 'availability.over_18': case 'availability.relocate': case 'availability.onsite': case 'availability.travel':
       return known(get(key)) ? yesNo(get(key), field) : null;
@@ -206,7 +216,8 @@ export function answer(field, context) {
     case 'links.website': return text(get(key) || get('links.github')) ?? { skip: 'Not in your profile' };
 
     case 'address.full': return text([[get('address.line1'), get('address.line2')].filter(Boolean).join(', '), get('address.city'), `${get('address.state') ?? ''} ${get('address.postal') ?? ''}`.trim()].filter(Boolean).join(', '));
-    case 'address.city_state': return known(get('address.city')) ? { value: [get('address.city'), get('address.state'), field.kind === 'combobox' ? get('address.country') : ''].filter(Boolean).join(', '), search: get('address.city') } : null;
+    case 'address.city_state': if (options?.length) return choose(pickers.pickPlace(options, profile.address ?? {}));
+      return known(get('address.city')) ? { value: [get('address.city'), get('address.state'), field.kind === 'combobox' ? get('address.country') : ''].filter(Boolean).join(', '), search: get('address.city') } : null;
     case 'address.state': return options ? choose(pickers.pickState(options, get(key))) : text(get(key));
     case 'address.country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
     case 'address.line2': case 'address.county': return text(get(key)) ?? { skip: 'Not in your profile' };

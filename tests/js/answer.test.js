@@ -81,6 +81,11 @@ test('a former employer is recognized', () => {
   assert.deepEqual(ask('Have you ever worked for us before?', YES_NO, {}, { company: 'Punch Cards' }), { choice: 'Yes' });
 });
 
+test('a question that needs words does not get a bare yes or no', () => {
+  assert.ok(ask('Export control: please list any countries of which you are a citizen or legal permanent resident, and when you obtained such status.').ask);
+  assert.deepEqual(ask('Are you a U.S. person? If not, please explain your status.'), { value: 'No' });
+});
+
 test('what Claude may see', () => {
   const may = (label, kind = 'textarea') => mayAskClaude({ label, kind });
   assert.ok(may('Why do you want to join Acme?'));

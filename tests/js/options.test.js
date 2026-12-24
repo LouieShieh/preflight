@@ -81,6 +81,10 @@ test('degree, class year, state, country', () => {
   assert.equal(o.pickCompleted(['High School Diploma or GED', 'Some College, No Degree', "Bachelor's Degree"], degree), 'Some College, No Degree');
   assert.equal(o.pickYear(['Undergrad, first-year', 'Undergrad, second-year', 'PhD, first-year'], 'Freshman'), 'Undergrad, first-year');
   assert.equal(o.pickState(['CA', 'MD', 'ME'], 'Maryland'), 'MD');
+  const home = { city: 'College Park', state: 'Maryland' };
+  assert.equal(o.pickPlace(['College Park, GA, USA', 'College Park, MD, USA', 'College Park Woods, College Park, MD, USA'], home), 'College Park, MD, USA');
+  assert.equal(o.pickPlace(['College Park, Maryland, United States', 'College Park, Georgia, United States'], home), 'College Park, Maryland, United States');
+  assert.equal(o.pickPlace(['College Park, GA, USA'], home), null);
   assert.equal(o.pickState(['Maine, USA (No)', 'Maryland, USA (Yes)'], 'Maryland'), 'Maryland, USA (Yes)');
   assert.equal(o.pickCountry(['United Arab Emirates', 'United Kingdom', 'United States of America'], 'United States'), 'United States of America');
   assert.equal(o.pickCountry(['United States +1', 'Canada +1'], 'United States'), 'United States +1');
@@ -97,4 +101,5 @@ test('how did you hear about us', () => {
   assert.equal(o.pickSource(['LinkedIn', 'Acme Careers Page', 'Employee Referral'], mine, 'Acme'), 'Acme Careers Page');
   assert.equal(o.pickSource(['School job board (Handshake)', 'Society of Engineers Career Site', 'Search engine (Google, Yahoo, etc.)'], mine), 'Search engine (Google, Yahoo, etc.)');
   assert.equal(o.pickSource(['LinkedIn', 'Glassdoor'], mine), null);
+  assert.equal(o.pickSource(['LinkedIn', 'Employee Referral', 'Other'], mine), 'Other');
 });
