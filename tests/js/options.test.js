@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import * as o from '../../extension/content/options.js';
+
+const YES_NO = ['Select...', 'Yes', 'No'];
+
+test('plain and qualified yes and no', () => {
+  assert.equal(o.yesNo(YES_NO, true), 'Yes');
+  assert.equal(o.yesNo(['No', 'Yes', 'Not sure'], false), 'No');
+  assert.equal(o.yesNo(['Yes, I confirm', 'No'], true), 'Yes, I confirm');
+  assert.equal(o.yesNo(['Yes, I already live nearby', 'Yes, I will move', 'No'], true), null, 'two kinds of yes');
+  assert.equal(o.yesNo(['None of the above', 'N/A'], false), null);
+});
+
+test('declining', () => {
+  for (const text of ['Decline To Self Identify', "I don't wish to answer", 'Prefer not to say', 'I do not want to answer', 'Choose not to disclose']) {
+    assert.equal(o.decline(['Male', 'Female', text]), text);
+  }
+  assert.equal(o.decline(['Yes', 'No']), null);
+});
+
+test('sponsorship statements', () => {
+  const three = ['No – I am authorized to work and will not require sponsorship now or in the future', 'Yes – I am authorized to work now, but will require sponsorship in the future', 'Yes – I am not currently authorized to work in the U.S. and require sponsorship'];
+  assert.equal(o.sponsorship(YES_NO, true, null), 'Yes');
+  assert.equal(o.sponsorship(three, false, null), three[0]);
+  assert.equal(o.sponsorship(three, true, null), null, 'which yes depends on something the profile does not say');
+  assert.equal(o.sponsorship(three, true, false), three[1]);
+  assert.equal(o.sponsorship(['Now or at any point in the future, I will require visa sponsorship to work', 'I am eligible to work in the United States without sponsorship'], true, null),
+    'Now or at any point in the future, I will require visa sponsorship to work');
+});
+
+test('export control categories', () => {
+  const list = ['A United States citizen or national', 'A person lawfully admitted for permanent residence', 'A person admitted as a refugee', 'None of the above'];
+  assert.equal(o.usPerson(list, false), 'None of the above');
+  assert.equal(o.usPerson(list, true), null, 'the category is for the user to pick');
+  assert.equal(o.usPerson(YES_NO, false), 'No');
+});
+
+test('immigration status', () => {
+  assert.equal(o.status(['U.S. Citizen', 'H-1B Visa', 'F-1 Student Visa (OPT/CPT)', 'TN Visa'], 'F-1 student'), 'F-1 Student Visa (OPT/CPT)');
+  assert.equal(o.status(['US Citizen', 'F-1 with OPT', 'F-1 With STEM OPT Extension', 'H-1B'], 'F-1 student'), null, 'being on OPT is a different status');
+  assert.equal(o.status(['H1B', 'TN', 'F1', 'F1-OPT'], 'F-1 student'), 'F1');
+  assert.equal(o.status(['H1B', 'F1 - OPT'], 'F-1 student'), null);
+});
+
+test('graduation dates in all their shapes', () => {
+  const december = [
+    [["I've already graduated", 'January 2028 - July 2028', 'August 2028 - December 2028', 'January 2029 - July 2029'], 'August 2028 - December 2028'],
+    [['December 2027 - August 2028', 'Before December 2027', 'September 2028 or later'], 'September 2028 or later'],
+    [['Spring/Summer 2028', 'Fall/Winter 2028', 'Anything AFTER Spring/Summer 2029'], 'Fall/Winter 2028'],
+    [['Fall 2028', 'Winter 2028', 'Spring 2029'], 'Fall 2028'], [['2028 - Spring', '2028 - Fall', '2029 - Spring'], '2028 - Fall'],
+    [['11/2028', '12/2028', '01/2029'], '12/2028'], [['May/June 2028', 'December 2028', 'January 2029 or later'], 'December 2028'],
+    [['2027', '2028', '2029'], '2028'], [['2025', '2026', '2027 & later'], '2027 & later'], [['January', 'November', 'December'], 'December'],
+  ];
+  for (const [options, wanted] of december) assert.equal(o.pickDate(options, '2028-12'), wanted);
+  assert.equal(o.pickDate(['Spring 2028', 'Fall 2028', 'Spring 2029'], '2029-05'), 'Spring 2029');
+  assert.equal(o.pickDate(['2026', '2027', 'Already graduated'], '2028-12'), null);
+  assert.equal(o.pickDate(['Winter 2026/27 (on or before Jan 31, 2027)', 'Before 2026', 'After Jan 31, 2027'], '2028-12'), 'After Jan 31, 2027');
+});
+
+test('the first start date after you are free', () => {
+  const weeks = ['Monday, May 10, 2027 - July 30, 2027', 'Monday, May 31, 2027 - August 20, 2027', 'Monday, June 14, 2027 - September 3, 2027'];
+  assert.equal(o.pickStart(weeks, '2027-05-20'), weeks[1]);
+  assert.equal(o.pickStart(weeks, '2027-07-01'), null);
+});
+
+test('grade ranges never round up', () => {
+  for (const [options, wanted] of [
+    [['Below 3.2', '3.61 - 3.7', '3.71 - 3.8'], '3.71 - 3.8'], [['3.7 or Higher', '3.5 - 3.6'], '3.7 or Higher'], [['3.8+', '3.41 - 3.79', 'Below 3.4'], '3.41 - 3.79'],
+    [['Over 3.9', '3.8 - 3.89', '3.7 - 3.79'], '3.7 - 3.79'], [['4.0 out of 4.0', '3.8 out of 4.0', '3.7 out of 4.0'], null], [['3.80', '3.75', '3.70'], '3.75'], [['< 3.0', '3.0 - 3.4', '3.5 - 3.9'], '3.5 - 3.9'],
+  ]) assert.equal(o.pickGpa(options, '3.75'), wanted);
+  assert.equal(o.pickGpa(['3.5 - 4.0'], ''), null);
+});
+
+test('degree, class year, state, country', () => {
+  const degree = 'Bachelor of Science';
+  assert.equal(o.pickDegree(['High School', 'Undergraduate', "Master's", 'PhD'], degree), 'Undergraduate');
+  assert.equal(o.pickDegree(['BA currently pursuing', 'BA received', 'BS currently pursuing', 'BS received', 'MS currently pursuing'], degree), 'BS currently pursuing');
+  assert.equal(o.pickDegree(["Associate's Degree", "Bachelor's Degree", "Master's Degree"], degree), "Bachelor's Degree");
+  assert.equal(o.pickCompleted(['High School Diploma or GED', 'Some College, No Degree', "Bachelor's Degree"], degree), 'Some College, No Degree');
+  assert.equal(o.pickYear(['Undergrad, first-year', 'Undergrad, second-year', 'PhD, first-year'], 'Freshman'), 'Undergrad, first-year');
+  assert.equal(o.pickState(['CA', 'MD', 'ME'], 'Maryland'), 'MD');
+  assert.equal(o.pickState(['Maine, USA (No)', 'Maryland, USA (Yes)'], 'Maryland'), 'Maryland, USA (Yes)');
+  assert.equal(o.pickCountry(['United Arab Emirates', 'United Kingdom', 'United States of America'], 'United States'), 'United States of America');
+  assert.equal(o.pickCountry(['United States +1', 'Canada +1'], 'United States'), 'United States +1');
+});
+
+test('schools need a close match', () => {
+  const list = ['University of Maryland, Baltimore County', 'University of Maryland - College Park', 'University of Michigan'];
+  assert.equal(o.pickSimilar(list, 'University of Maryland, College Park'), list[1]);
+  assert.equal(o.pickSimilar(['Harvard University', 'Stanford University'], 'University of Maryland, College Park'), null);
+});
+
+test('how did you hear about us', () => {
+  const mine = ['Company website', 'Job board', 'Internet', 'Other'];
+  assert.equal(o.pickSource(['LinkedIn', 'Acme Careers Page', 'Employee Referral'], mine, 'Acme'), 'Acme Careers Page');
+  assert.equal(o.pickSource(['School job board (Handshake)', 'Society of Engineers Career Site', 'Search engine (Google, Yahoo, etc.)'], mine), 'Search engine (Google, Yahoo, etc.)');
+  assert.equal(o.pickSource(['LinkedIn', 'Glassdoor'], mine), null);
+});
