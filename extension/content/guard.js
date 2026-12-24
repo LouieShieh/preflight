@@ -26,6 +26,9 @@ const fire = (element, type, Kind, extra) => element.dispatchEvent(new Kind(type
 /** Click like a mouse. opensForm: this is the Apply button of a job page that has no form on it yet. */
 export function press(element, { opensForm = false } = {}) {
   if (isFinal(element) && !(opensForm && APPLY.test(plain(buttonText(closest(element, CLICKABLE)))))) throw new Refused(`"${buttonText(closest(element, CLICKABLE))}" is yours to click.`);
+  // Chrome blocks new tabs that no person clicked for, so such a link opens in this tab
+  const link = closest(element, 'a[target]');
+  if (link && link.target !== '_self') link.target = '_self';
   element.scrollIntoView({ block: 'center', behavior: 'instant' });
   const box = element.getBoundingClientRect();
   const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, button: 0, view: window };
@@ -48,6 +51,15 @@ let released = false;   // the user pressed Submit, so whatever the page does no
 export function pressNext(element) {
   expected = Date.now() + 5000;
   press(element);
+}
+
+/** Fields the user has filled in themselves. Starts with the page, so it knows about typing before the run. */
+export const touched = new WeakSet();
+
+export function noticeTyping() {
+  for (const type of ['input', 'change']) {
+    window.addEventListener(type, event => { if (event.isTrusted && !acting) touched.add(event.composedPath()[0]); }, true);
+  }
 }
 
 /** Block form submissions that neither the user nor pressNext() started. Returns a function that ends it. */

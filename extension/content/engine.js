@@ -3,7 +3,7 @@
 import { signIn, signUp } from './account.js';
 import { answer, mayAskClaude } from './answer.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
-import { Refused, press, pressNext, watch } from './guard.js';
+import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
 import { readJob } from './job.js';
 import { forbidsAi } from './match.js';
 import { decline, pick, pickSimilar, real } from './options.js';
@@ -17,11 +17,13 @@ const OPTIONAL_EXTRA = /^(additional (information|comments?)|comments?|anything 
 const MAX_BLOCKS = 6;
 const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
 
+const ours = new WeakMap();   // field -> what an earlier run on this page put there
+
 export class Engine {
   /** call(method, params) asks the helper; report(patch) shows progress. saved: what an earlier page of this run left behind. */
   constructor({ call, report, saved }) {
     Object.assign(this, { call, report, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
-    this.touched = new WeakSet();
+    this.touched = touched;
     this.lists = new Map();
     this.stopped = false;
     this.nudge = false;
@@ -38,6 +40,7 @@ export class Engine {
     try {
       this.profile = await this.call('profile.get');
       this.settings = this.profile.settings;
+      if (!this.items.size) this.respectExisting();
       let seen = null;
       while (!this.stopped) {
         await settled();
@@ -62,7 +65,7 @@ export class Engine {
   say(phase, message, more = {}) {
     if (this.phase === 'submitting' && !['done', 'submitting'].includes(phase)) return;
     this.phase = phase;
-    this.report({ phase, message, step: progress(), botCheck: botCheck(), items: [...this.items.values()], job: this.job, problem: null, ...more });
+    this.report({ phase, message, step: progress(), botCheck: botCheck(), items: [...this.items.values()], job: this.job, problem: null, opening: false, leaving: false, ...more });
   }
 
   signature(fields) {
@@ -84,6 +87,17 @@ export class Engine {
     const own = field ?? (event.type === 'click' ? this.lastOpened : null);
     if (event.type === 'click' && field?.kind === 'combobox') { this.lastOpened = field; return; }
     if (own && (event.type !== 'click' || own.kind !== 'text')) own.elements.forEach(element => this.touched.add(element));
+  }
+
+  /**
+   * Text that is in the form before the run starts was typed by the user, or is a draft of theirs. On most company sites
+   * this script is loaded only at the start, so it can't have seen the typing. Something like "+1" doesn't count.
+   */
+  respectExisting() {
+    for (const field of scan()) {
+      const now = ['text', 'textarea'].includes(field.kind) ? current(field) : '';
+      if (/\p{L}{2}|\d{4}/u.test(now) && ours.get(field.element) !== now) this.touched.add(field.element);
+    }
   }
 
   isTouched(field) { return field.elements.some(element => this.touched.has(element)); }
@@ -118,13 +132,13 @@ export class Engine {
 
   async openForm() {
     const button = applyButton();
-    if (!button) return this.say('needs_you', 'I could not find the Apply button. Press it, and Preflight goes on.');
-    this.say('working', 'Opening the application');
+    if (!button) return this.say('needs_you', 'I could not find the Apply button. Press it, and Preflight goes on.', { opening: true });
+    this.say('working', 'Opening the application', { opening: true, leaving: true });
     const before = this.signature(scan());
     press(button, { opensForm: true });
     await until(() => this.signature(scan()) !== before, 8000, 150);
     this.nudge = this.signature(scan()) !== before;
-    if (!this.nudge) this.say('needs_you', 'The Apply button did not open a form here. If it opened another tab, go on there.');
+    if (!this.nudge) this.say('needs_you', `I pressed ${buttonText(button)}, but no form opened. Press it yourself, and Preflight goes on, also in a new tab.`, { opening: true });
   }
 
   brief() { const { text, ...rest } = this.job; return rest; }
@@ -252,6 +266,7 @@ export class Engine {
         await fill(field, { choose: result.choose ?? like(wanted), search: [...new Set([result.search, wanted, String(wanted).split(/[,(]/)[0].trim()].filter(Boolean))] });
       } else if (result.choice || result.choices) await fill(field, field.options || field.kind !== 'text' ? { choices: result.choices ?? [result.choice] } : { text: shown });
       else await fill(field, { text: result.value });
+      ours.set(field.element, current(field));
       this.note(field, 'filled', { source, note, value: result.file?.name ?? (current(field) || shown), ...more });
     } catch (error) {
       if (error.name !== 'Error' || error instanceof Refused) throw error;
@@ -362,7 +377,7 @@ export class Engine {
       return this.say('needs_you', next.sure ? `This page is done. Press ${next.text} when you are ready.` : `This page is done. "${next.text}" might already send the application, so I leave it to you.`, { open: [] });
     }
     const before = this.signature(scan()), step = this.stepName(), old = pageErrors().join('\n');
-    this.say('working', `Going on to the next step`, { open: [] });
+    this.say('working', 'Going on to the next step', { open: [], leaving: true });
     pressNext(next.button);
     const moved = await until(() => this.stopped || this.signature(scan()) !== before || (pageErrors().length && pageErrors().join('\n') !== old), 20_000, 200);
     if (this.stopped) return;

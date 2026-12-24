@@ -1,5 +1,6 @@
 // Runs in every frame of a supported page. Does nothing until the user starts a run from the side panel.
 
+import { noticeTyping } from './guard.js';
 import { scan } from './scan.js';
 import { pageKind } from './steps.js';
 import { Engine } from './engine.js';
@@ -18,12 +19,13 @@ async function send(message) {
 
 /** Reports in quick succession are sent as one, except when the page may be gone in a moment. */
 function reporter() {
-  let waiting = null;
+  let waiting = null, timer;
+  const flush = () => { clearTimeout(timer); const patch = waiting; waiting = null; return send({ type: 'report', patch }); };
   return patch => {
-    if (patch.phase === 'submitting') { send({ type: 'report', patch: { ...waiting, ...patch } }).catch(() => {}); return; }
-    if (waiting) { Object.assign(waiting, patch); return; }
-    waiting = { ...patch };
-    setTimeout(() => { const patch = waiting; waiting = null; send({ type: 'report', patch }).catch(() => engine?.stop()); }, 60);
+    const first = !waiting;
+    waiting = { ...waiting, ...patch };
+    if (patch.phase === 'submitting' || patch.leaving) flush().catch(() => {});
+    else if (first) timer = setTimeout(() => flush().catch(() => engine?.stop()), 60);
   };
 }
 
@@ -52,4 +54,5 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   return true;
 });
 
+noticeTyping();
 send({ type: 'ready' }).catch(() => {});
