@@ -54,6 +54,8 @@ export const RULES = [
   rule('eeo.pronouns', /\bpronouns?\b/),
   rule('eeo.gender', /\bgender\b|^sex$/),
   rule('eeo.veteran', /veteran|military (status|service)|armed forces|served in the/),
+  rule('eeo.age', /^(what is )?your (current )?age\b|\bage (range|group|bracket)/),
+  rule('eeo.other', /communit(y|ies) do you (belong|identify)|do you identify as (a |an )?(member|part) of|first[- ]generation/),
   rule('eeo.disability', /\bdisabilit|\bdisabled\b/, { not: /accommodat/ }),
 
   // --- Yes/no questions employers repeat --------------------------------------------------------------------------------
@@ -109,7 +111,7 @@ export const RULES = [
   rule('education.major', /^(what is |what's |your |primary |current |intended |undergraduate |undergrad )*(major|field\(?s?\)? of study|discipline|area of study|concentration|course of study|degree (program|subject))\b.{0,40}$|^major\b/, { not: /why|interest|second|minor/ }),
   rule('education.second_major', /(second(ary)?|double) major/, { short: true }),
   rule('education.minor', /\bminors?\b/, { short: true, not: /major/ }),
-  rule('education.enrolled', /^(are|will) you\b.*\b(student|enrolled)\b/, { kinds: CHOICE, not: /bachelor|master|\bphd\b|doctor|graduate|degree|major|discipline|engineering|science| at (?!the time|least)|final year|eligible|credit|university of|available|groups?\b/ }),
+  rule('education.enrolled', /^(are|will) you( [\w-]+){0,5} (student|enrolled)\b/, { kinds: CHOICE, not: /bachelor|master|\bphd\b|doctor|graduate|degree|major|discipline|engineering|science| at (?!the time|least)|final year|eligible|credit|university of|available|groups?\b/ }),
 
   // --- Current job ------------------------------------------------------------------------------------------------------------------
   rule('experience.current_company', /(current|most recent|latest|present) ?(\/|or)? ?((most )?recent )?(employer|company|organi[sz]ation)|^(employer|current company|org|organization)$|(employer|organization) of your most recent/, { kinds: TEXT }),
@@ -153,8 +155,11 @@ export function classify(field) {
   if (!label) return null;
   if (field.section) {
     const found = SECTIONS[field.section.kind]?.find(([, pattern]) => pattern.test(label));
-    return found ? `${field.section.kind}[].${found[0]}` : null;
+    if (found) return `${field.section.kind}[].${found[0]}`;
   }
+  // One box to tick that starts with "I ..." is an agreement, whatever the question above it is about
+  if (field.kind === 'checkboxes' && field.options?.length === 1 && /^(i\b|yes,? i\b|by (checking|clicking|ticking|selecting)|acknowledge|agree|accept|confirm)/.test(plain(field.options[0]))
+    && !/\bsms\b|text messag|talent/.test(label)) return 'consent.agree';
   for (const { key, yes, not, short, kinds, noDates } of RULES) {
     if (kinds && !kinds.includes(field.kind)) continue;
     if (short && label.length > SHORT) continue;
