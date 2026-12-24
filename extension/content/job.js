@@ -3,6 +3,7 @@
 import { oneLine, textOf } from './dom.js';
 
 const LIMIT = 20_000;
+const NOT_THE_POSTING = 'form, fieldset, label, button, nav, header, footer, aside, iframe, [role="form"], [role="navigation"]';   // Claude gets this text, so no questions about visas etc.
 const strip = html => {
   const page = new DOMParser().parseFromString(html ?? '', 'text/html');
   for (const item of page.querySelectorAll('br, p, li, div, h1, h2, h3, h4')) item.append('\n');
@@ -67,7 +68,7 @@ export async function readJob(known = {}) {
     url: location.href, ats: site?.ats ?? location.hostname.replace(/^www\./, ''),
     company: found.company || first(document, 'meta[property="og:site_name"]') || titleCase(guess),
     title: found.title || first(document, 'h1', 'meta[property="og:title"]') || oneLine(document.title), location: found.location ?? '',
-    text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body)).slice(0, LIMIT),
+    text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body, { skip: node => node.matches(NOT_THE_POSTING) })).slice(0, LIMIT),
   };
   // Later steps know less than the first page did, so earlier findings win unless they were empty
   return { ...job, ...Object.fromEntries(Object.entries(known).filter(([, value]) => value)), text: (known.text?.length ?? 0) > 400 ? known.text : job.text };
