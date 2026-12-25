@@ -38,6 +38,9 @@ function kindOf(element) {
 /** A checkbox or file input is often invisible itself; what counts is whether the thing drawn around it is there. */
 function reachable(element, kind) {
   if (visible(element)) return true;
+  // Workday draws "MM/YYYY" itself, and the inputs that take the typing have no size
+  const date = closest(element, '[data-automation-id="dateInputWrapper"]');
+  if (date) return visible(date);
   if (kind === 'file') return [...ancestors(element)].slice(0, 4).some(visible);
   if (kind !== 'radio' && kind !== 'checkbox') return false;
   if (element.getAttribute('tabindex') === '-1' && element.getAttribute('aria-hidden') === 'true') return false;
@@ -205,11 +208,17 @@ function sideBySide(up, list) {
 /** controls: everything on the page, to tell a list of checkboxes from a section that happens to contain some. */
 function choiceGroups(list, controls) {
   const groups = new Map();
-  const names = {};
-  for (const { element } of list) if (element.name) names[element.type + element.name] = (names[element.type + element.name] ?? 0) + 1;
+  const names = {}, blocks = [null];
+  // "I currently work here" has the same name in every job of the list, and is a question of its own in each
+  const nameOf = element => {
+    const section = sectionOf(element), block = section?.block ?? null;
+    if (!blocks.includes(block)) blocks.push(block);
+    return `${element.type}${element.name}${section ? `|${section.kind}${section.index}|${blocks.indexOf(block)}` : ''}`;
+  };
+  for (const { element } of list) if (element.name) names[nameOf(element)] = (names[nameOf(element)] ?? 0) + 1;
   for (const { element, kind } of list) {
     // Radio buttons belong together by name. Checkbox names are used in all sorts of ways, so there the box around them decides.
-    const byName = element.name && names[element.type + element.name] > 1 ? element.type + element.name + (element.form?.id ?? '') : null;
+    const byName = element.name && names[nameOf(element)] > 1 ? nameOf(element) + (element.form?.id ?? '') : null;
     const box = [...ancestors(element)].slice(0, 6).find(up => {
       if (!up.matches('fieldset, [role="group"], [role="radiogroup"], ul, ol, [data-field-path]') && !(kind === 'checkbox' && sideBySide(up, list))) return false;
       if (controls.filter(other => !list.includes(other) && inside(other.element, up)).length > 1) return false;   // one: "Other: ____"
@@ -236,7 +245,7 @@ function partOf(element) {
 function errorNear(elements, wrapper) {
   const pointed = elements.flatMap(element => (element.getAttribute('aria-invalid') === 'true' ? referenced(element, 'aria-errormessage').concat(referenced(element, 'aria-describedby')) : []));
   const shown = [...pointed, ...wrapper.querySelectorAll('[role="alert"], [class*="error" i]:not(input):not(select):not(textarea), [data-automation-id="errorMessage"]')];
-  return oneLine(shown.filter(visible).map(element => textOf(element)).find(text => text && text.length < 200) ?? '');
+  return oneLine(shown.filter(visible).map(element => textOf(element)).find(text => text && text.length < 200 && !/success/i.test(text)) ?? '');
 }
 
 /** The questions under root, in reading order. */
@@ -279,7 +288,9 @@ export function scan(root = document) {
       const own = field.part ? null : usable(ownLabel(first));
       // "Month" alone says little: its label is that of the box around month and year
       const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], [role="group"][aria-label], fieldset') : null;
-      const outer = group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
+      // On Workday that box is labeled "current value is MM/YYYY"; the question is the label of the whole field
+      const asked = field.part && closest(closest(first, '[data-automation-id="dateInputWrapper"]') ?? document.documentElement, '[data-automation-id^="formField"]')?.querySelector('label, legend');
+      const outer = asked ? usable(oneLine(textOf(asked))) : group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
       const button = first.type === 'file' ? menuButton(first) : null;
       raw = button ? button.getAttribute('attachment-label') : (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
         ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
@@ -312,10 +323,16 @@ export function scan(root = document) {
   }).filter(field => !TRAP.test(field.label) && !TRAP.test(field.element.name ?? '') && !/captcha/i.test(field.element.name ?? field.element.id) && !/beecatcher/i.test(field.element.getAttribute('data-automation-id') ?? ''));
 }
 
+/** Workday empties the input after an upload and lists the files below it. */
+export function uploaded(element) {
+  const box = closest(element, '[data-automation-id="attachments-FileUpload"]');
+  return box ? [...box.querySelectorAll('[data-automation-id="file-upload-item-name"]')].map(name => oneLine(textOf(name))).filter(Boolean) : [];
+}
+
 /** What the field holds now, as text. Empty when unanswered. */
 export function current(field) {
   const { element, elements, kind } = field;
-  if (kind === 'file') return element.files?.length ? [...element.files].map(file => file.name).join(', ') : '';
+  if (kind === 'file') return (element.files?.length ? [...element.files].map(file => file.name) : uploaded(element)).join(', ');
   if (kind === 'checkbox') return isOn(element) ? 'checked' : '';
   if (kind === 'select') return element.value === '' ? '' : real([oneLine(element.selectedOptions[0]?.textContent)])[0] ?? '';
   if (element.nodeName === 'SELECT') return [...element.selectedOptions].map(option => oneLine(option.textContent)).join(', ');

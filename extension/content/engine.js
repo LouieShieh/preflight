@@ -9,7 +9,7 @@ import { readJob } from './job.js';
 import { classify, forbidsAi } from './match.js';
 import { decline, pick, pickSimilar, real } from './options.js';
 import { adders, applyButton, botCheck, emailSignIn, nextButton, pageErrors, pageKind, pageText, progress } from './steps.js';
-import { current, scan } from './scan.js';
+import { current, scan, uploaded } from './scan.js';
 import { plain } from './text.js';
 import { fill, like, readOptions } from './widgets.js';
 
@@ -354,7 +354,13 @@ export class Engine {
     try {
       const now = current(field);
       if (!result.file && now && plain(now) === plain(shown)) return this.note(field, 'filled', { source, note, value: now, ...more });
-      if (result.file) await fill(field, { file: typeof result.file === 'string' ? await this.document({ document: result.file }) : result.file });
+      if (result.file) {
+        const file = typeof result.file === 'string' ? await this.document({ document: result.file }) : result.file, there = uploaded(field.element);
+        // A second upload would not replace the first one but send both
+        if (typeof result.file === 'string' && there.includes(file.name)) return this.note(field, 'filled', { source, note, value: now, ...more });
+        if (there.length) note = `Also attached from before: ${there.join(', ')}. Remove it if it should not be sent.`;
+        await fill(field, { file });
+      }
       else if (result.checked !== undefined) await fill(field, { checked: result.checked });
       else if (field.kind === 'combobox' && result.choices) await fill(field, { choices: result.choices });
       else if (field.kind === 'combobox') {

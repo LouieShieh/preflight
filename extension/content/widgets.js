@@ -48,6 +48,7 @@ const digits = text => String(text).replace(/\D/g, '');
 function kept(element, wanted) {
   const now = element.isContentEditable ? textOf(element) : element.value;
   if (plain(now) === plain(wanted)) return true;
+  if (element.getAttribute('role') === 'spinbutton' && now !== '' && +now === +wanted) return true;   // "02" becomes "2"
   const [a, b] = [digits(now), digits(wanted)];
   return b.length >= 4 && b.length >= wanted.length / 2 && (a.endsWith(b) || b.endsWith(a)) && a.length >= 4;
 }

@@ -41,7 +41,8 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   const data = await page.evaluate('window.data');
   assert.deepEqual([data.source, data.before, data.country, data.state, data.phoneType, data.phoneCode], [['Other Job Board'], 'No', 'United States of America', 'Maryland', 'Home Cellular', ['United States of America (+1)']]);
   assert.deepEqual([data.title1, data.now1, data['from1-m'], data['from1-y'], data['till1-m']], ['Programmer', true, '10', '2026', undefined]);
-  assert.deepEqual([data.company2, data['till2-m'], data['till2-y']], ['Punch Cards Inc.', '08', '2025']);
+  assert.deepEqual([data.company2, data.now2 ?? false, data['from2-m'], data['till2-m'], data['till2-y']], ['Punch Cards Inc.', false, '6', '8', '2025']);
+  assert.deepEqual([data['since1-y'], data['until1-y']], ['2026', '2028']);
   assert.deepEqual([data.school1, data.degree1, data.field1, data.skills], [['State University'], 'Bachelors', ['Mathematics'], ['Python (Programming Language)', 'TypeScript']]);
   assert.match(data.files, /Ada_Resume\.pdf/);
   assert.ok(data.fileSize > 1_500_000, 'the whole file arrived');
@@ -81,6 +82,8 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   assert.match(run.message, /^You already applied to this job/);
   await world.send({ type: 'page', tabId: page.tab, command: 'continue' });
   await page.waitFor(() => location.pathname.endsWith('/applyManually') && !!document.getElementById('first')?.value, 20_000);
+  await page.waitFor(() => !!document.getElementById('q1'), 30_000);
+  assert.equal(await page.evaluate('window.uploads ?? 0'), 0, 'the résumé is there already');
   await world.send({ type: 'stop', tabId: page.tab });
 });
 
