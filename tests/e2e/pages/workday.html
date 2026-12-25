@@ -6,8 +6,8 @@ body{font:15px sans-serif;max-width:760px;margin:20px auto} [role=listbox]{posit
 // Behaves like Workday: one page that redraws itself, buttons under a click filter, lists drawn at the end of the page, dates in pieces.
 const root = document.getElementById('root'), base = '/en-US/External/job/Austin-TX/Software-Engineer-Intern_R1';
 const store = JSON.parse(localStorage.wd ?? '{"users":{}}'), save = () => { localStorage.wd = JSON.stringify(store); };
-// The files of a saved draft are still there
-const data = window.data = store.files ? { files: store.files } : {}; window.submitted = 0; window.bee = '';
+// The files and skills of a saved draft are still there
+const data = window.data = { ...store.draft }; window.submitted = 0; window.bee = '';
 const STEPS = ['Create Account/Sign In', 'My Information', 'My Experience', 'Application Questions', 'Voluntary Disclosures', 'Self Identify', 'Review'];
 const SOURCES = { 'Employee Referral': null, 'Job Board': ['Indeed', 'Monster', 'Other Job Board'], Print: ['Newspaper'] };   // groups with lists of their own
 const YN = ['Select One', 'Yes', 'No'];
@@ -121,7 +121,8 @@ function next() {
   if (step === 7) { window.submitted++; root.innerHTML = '<h2>Congratulations!</h2><p>Your application has been submitted.</p>'; return; }
   errors = NEED[step].filter(id => data[id] !== true && !data[id]?.length).map(id => `The field ${id} is required and must have a value`);
   if (step === 3) for (let n = 1; n <= blocks.exp; n++) for (const id of [`title${n}`, `company${n}`, `from${n}-m`, `from${n}-y`]) if (!data[id]) errors.push(`The field ${id} is required`);
-  if (!errors.length) { if (step === 3) { store.files = data.files; save(); } step++; }
+  if (step === 3 && new Set(data.skills).size < (data.skills?.length ?? 0)) errors.push('You cannot enter duplicate skills.');
+  if (!errors.length) { if (step === 3) { store.draft = { files: data.files, skills: data.skills }; save(); } step++; }
   draw(); scrollTo(0, 0);
 }
 addEventListener('popstate', draw);

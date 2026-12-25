@@ -349,14 +349,20 @@ export function isOn(element) {
 }
 
 /** The shown value of a custom dropdown: react-select, a listbox button, chips, or plain text in the input. */
-function chosen({ element, wrapper }) {
+function chosen(field) {
+  const { element } = field;
   if (element.nodeName === 'BUTTON') {
     const text = oneLine(element.textContent);
     return real([text])[0] ?? '';
   }
-  const box = closest(element, '.select__control, [class*="-control"], [data-automation-id="multiSelectContainer"]') ?? wrapper;
-  const shown = [...box.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value__label" i], [class*="selection-item"]:not([class*="selection-item-"]), [data-automation-id="selectedItem"]')].map(node => oneLine(textOf(node))).filter(Boolean);
+  const shown = chips(field);
   return shown.length ? shown.join(', ') : oneLine(element.value);
+}
+
+/** The entries a dropdown for one or several answers shows as chosen. */
+export function chips({ element, wrapper }) {
+  const box = closest(element, '.select__control, [class*="-control"], [data-automation-id="multiSelectContainer"]') ?? wrapper;
+  return [...box.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value__label" i], [class*="selection-item"]:not([class*="selection-item-"]), [data-automation-id="selectedItem"]')].map(node => oneLine(textOf(node))).filter(Boolean);
 }
 
 /** The field as plain data. */

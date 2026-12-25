@@ -84,6 +84,7 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   await page.waitFor(() => location.pathname.endsWith('/applyManually') && !!document.getElementById('first')?.value, 20_000);
   await page.waitFor(() => !!document.getElementById('q1'), 30_000);
   assert.equal(await page.evaluate('window.uploads ?? 0'), 0, 'the résumé is there already');
+  assert.deepEqual(await page.evaluate('window.data.skills'), ['Python (Programming Language)', 'TypeScript'], 'and so are the skills');
   await world.send({ type: 'stop', tabId: page.tab });
 });
 

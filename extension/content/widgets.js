@@ -3,7 +3,7 @@
 import { all, closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible, workdayPrompt } from './dom.js';
 import { press } from './guard.js';
 import { pick, pickSimilar, real } from './options.js';
-import { current, isOn } from './scan.js';
+import { chips, current, isOn } from './scan.js';
 import { plain } from './text.js';
 
 export class FillError extends Error {}
@@ -188,11 +188,13 @@ async function results(field, before, old) {
   return shown(field, before);
 }
 
-/** Fill in as many of the wanted entries as the list knows. */
+/** Fill in as many of the wanted entries as the list knows. What is there from an earlier run stays; Workday refuses the same skill twice. */
 async function fillSeveral(field, wanted) {
   let done = 0;
   for (const text of wanted) {
-    try { await fillCombobox(field, { choose: options => pick(options, text), search: [text] }); done++; } catch (error) { if (!(error instanceof FillError)) throw error; }
+    if (pick(chips(field), text)) { done++; continue; }
+    const choose = options => { const choice = pick(options, text); return choice && !chips(field).some(chip => plain(chip) === plain(choice)) ? choice : null; };
+    try { await fillCombobox(field, { choose, search: [text] }); done++; } catch (error) { if (!(error instanceof FillError)) throw error; }
   }
   if (!done) throw new FillError('The list knows none of them.');
 }
