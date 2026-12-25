@@ -92,7 +92,7 @@ export function pageKind(fields) {
 
 /** Messages the page shows after a step was refused. */
 export function pageErrors() {
-  const found = all('[data-automation-id="errorBanner"], [data-automation-id="errorMessage"], [role="alert"], .error-message, .form-error, [class*="errorMessage" i]').filter(visible)
+  const found = all('[data-automation-id="errorBanner"], [data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error-message, .form-error, [class*="errorMessage" i]').filter(visible)
     .map(element => oneLine(textOf(element))).filter(text => text.length > 3 && text.length < 400);
   return [...new Set(found)].slice(0, 5);
 }

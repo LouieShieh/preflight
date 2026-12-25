@@ -63,6 +63,7 @@ function controls(root) {
     if (element.readOnly && kind === 'text') continue;
     if (kind !== 'radio' && kind !== 'checkbox' && kind !== 'file' && element.getAttribute('aria-hidden') === 'true') continue;
     if (closest(element, NOT_THE_FORM) || !reachable(element, kind)) continue;
+    if ((kind === 'radio' || kind === 'checkbox') && closest(parent(element) ?? element, '[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"]')) continue;   // in the open list of a dropdown
     if (element.nodeName !== 'INPUT' && found.some(({ element: other }) => other !== element && inside(other, element))) continue;
     // A drawn checkbox with the real one inside it, or next to it in the same label
     if (['radio', 'checkbox'].includes(kind) && element.nodeName !== 'INPUT' && [...(closest(element, 'label') ?? element).querySelectorAll('input')].some(input => input.type === kind && reachable(input, kind))) continue;
@@ -93,9 +94,12 @@ function ownLabel(element, without = []) {
   if (pointed) return pointed;
   const labels = oneLine([...(element.labels ?? [])].map(label => textOf(label, { skip })).join(' '));
   if (labels) return labels;
-  // A dropdown button may be called "Country Canada": the question, then the value it shows
-  const name = oneLine(element.getAttribute('aria-label')), shown = element.nodeName === 'BUTTON' ? oneLine(element.textContent) : '';
-  return shown && name !== shown && name.endsWith(shown) ? name.slice(0, -shown.length).trim() : name;
+  const name = oneLine(element.getAttribute('aria-label'));
+  if (element.nodeName !== 'BUTTON' || kindOf(element) !== 'combobox') return name;
+  // A dropdown button may be called "Country Canada Required": the question, then the value it shows. In the questionnaires of
+  // Workday it is just "Select One Required", and the question is somewhere else
+  const shown = oneLine(element.textContent), asks = name.replace(/\s+required$/i, '');
+  return shown && asks.endsWith(shown) ? asks.slice(0, -shown.length).trim() : asks;
 }
 
 function groupLabel(box) {
@@ -231,7 +235,8 @@ function choiceGroups(list, controls) {
   return [...groups.values()];
 }
 
-const required = (elements, wrapper, label) => elements.some(element => element.required || element.getAttribute('aria-required') === 'true')
+const required = (elements, wrapper, label) => elements.some(element => element.required || element.getAttribute('aria-required') === 'true'
+    || (element.nodeName === 'BUTTON' && /\srequired$/i.test(element.getAttribute('aria-label') ?? '')))
   || /[*✱]|\(required\)/i.test(label) || wrapper.getAttribute('aria-required') === 'true' || !!wrapper.querySelector('[aria-required="true"]')
   || [...wrapper.querySelectorAll('label, legend, [class*="label" i], [class*="title" i]')].slice(0, 4)
     .some(element => /required/i.test(element.className) || getComputedStyle(element, '::after').content.includes('*'));
@@ -245,7 +250,7 @@ function partOf(element) {
 function errorNear(elements, wrapper) {
   const pointed = elements.flatMap(element => (element.getAttribute('aria-invalid') === 'true' ? referenced(element, 'aria-errormessage').concat(referenced(element, 'aria-describedby')) : []));
   const shown = [...pointed, ...wrapper.querySelectorAll('[role="alert"], [class*="error" i]:not(input):not(select):not(textarea), [data-automation-id="errorMessage"]')];
-  return oneLine(shown.filter(visible).map(element => textOf(element)).find(text => text && text.length < 200 && !/success/i.test(text)) ?? '');
+  return oneLine(shown.filter(visible).map(element => textOf(element)).find(text => text && text.length < 500 && !/success/i.test(text)) ?? '');
 }
 
 /** The questions under root, in reading order. */
@@ -288,12 +293,14 @@ export function scan(root = document) {
       const own = field.part ? null : usable(ownLabel(first));
       // "Month" alone says little: its label is that of the box around month and year
       const group = first.type === 'file' || field.part ? closest(first, '[role="group"][aria-labelledby], [role="group"][aria-label], fieldset') : null;
-      // On Workday that box is labeled "current value is MM/YYYY"; the question is the label of the whole field
-      const asked = field.part && closest(closest(first, '[data-automation-id="dateInputWrapper"]') ?? document.documentElement, '[data-automation-id^="formField"]')?.querySelector('label, legend');
+      // On Workday that box is labeled "current value is MM/YYYY", and some dropdowns have no label at all; the question is the
+      // label of the whole field
+      const from = field.part ? closest(first, '[data-automation-id="dateInputWrapper"]') : own ? null : first;
+      const asked = from && closest(from, '[data-automation-id^="formField"]')?.querySelector('label, legend');
       const outer = asked ? usable(oneLine(textOf(asked))) : group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
       const button = first.type === 'file' ? menuButton(first) : null;
       raw = button ? button.getAttribute('attachment-label') : (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
-        ?? usable(first.placeholder) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
+        ?? usable(first.placeholder) ?? (first.nodeName === 'BUTTON' ? usable(oneLine(first.textContent)) : null) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
       if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
     }
     field.kind = kind;

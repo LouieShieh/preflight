@@ -47,6 +47,8 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   assert.match(data.files, /Ada_Resume\.pdf/);
   assert.ok(data.fileSize > 1_500_000, 'the whole file arrived');
   assert.deepEqual([data.q1, data.q2, data.q4, data.gender, data.race], ['Yes', 'Yes', 'December 2028', 'I do not wish to answer', 'I do not wish to answer']);
+  assert.deepEqual([data.q0, data.q5, data.q6, data.q7], ['Yes', 'No', 'I am an F-1 student and may work under CPT.', 'Email only']);
+  assert.deepEqual(run.items.filter(item => ['TypeScript', 'Unnamed field'].includes(item.label)), [], 'the boxes in the open list of skills are not questions');
   assert.match(data.q3, /Drafted answer/);
   assert.equal(await page.evaluate('window.bee'), '', 'the trap for robots stays empty');
   assert.equal(await page.evaluate('window.strayed'), undefined, 'never signs in with another service');
@@ -92,6 +94,22 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   const data = await page.evaluate('window.data');
   assert.deepEqual([data.title1, data.company1, data.now1 ?? false, data['from1-m'], data['from1-y'], data['till1-y']], ['Intern', 'Punch Cards Inc.', false, '6', '2025', '2025'], 'a job stays in its place');
   assert.deepEqual([data.title2, data.company2, data.now2, data['from2-m'], data['from2-y'], data['till2-y']], ['Programmer', 'Analytical Engines', true, '10', '2026', undefined]);
+  await world.send({ type: 'stop', tabId: page.tab });
+});
+
+test('says what a questionnaire was refused for', { timeout: 60_000 }, async () => {
+  const site = `acme.wd3.myworkdayjobs.com:${new URL(world.server.url).port}`;
+  await world.send({ type: 'call', method: 'account.save', params: { site, email: 'ada@example.edu', password: 'Right-Password-1' } });
+  const page = await world.open(world.url('acme.wd3.myworkdayjobs.com', `${JOB}/apply/applyManually`));
+  await page.evaluate(`localStorage.wd = '${JSON.stringify({ mode: 'in', users: { 'ada@example.edu': 'Right-Password-1' }, current: 'ada@example.edu', strict: true })}'`);
+  await page.goto(page.url);
+  await world.start(page);
+  assert.match((await world.rest(page)).message, /^You already applied to this job/);
+  await world.send({ type: 'page', tabId: page.tab, command: 'continue' });
+  await page.waitFor(() => !!document.getElementById('error1-q8'), 45_000);
+  const run = await world.rest(page, undefined, 8000);   // a page that says nothing is given 20 seconds
+  assert.match(run.message, /^The site did not accept this page: Error: The field Other is required/);
+  assert.equal(run.step.name, 'Application Questions');
   await world.send({ type: 'stop', tabId: page.tab });
 });
 

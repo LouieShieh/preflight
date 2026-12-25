@@ -29,6 +29,11 @@ const radio = (id, label) => `<div data-automation-id="formField"><fieldset><leg
 const tick = (id, label, required = true, name = id) => `<div data-automation-id="formField"><input type="checkbox" id="${id}" name="${name}" aria-required="${required}" ${data[id] ? 'checked' : ''}><label for="${id}" style="display:inline">${label}</label></div>`;
 const filter = (id, label, name = label) => `<div class="cover"><button type="submit" tabindex="-2" aria-hidden="true" data-automation-id="${id}">${label}</button><div role="button" tabindex="0" aria-label="${name}" data-automation-id="click_filter"></div></div>`;
 
+// A questionnaire: the dropdown is called "Select One Required" and nothing more, the question is in the legend, and what is wrong is written below it
+const refused = new Set();
+const ask = (id, label, inner) => `<div data-automation-id="formField-${id}" data-fkit-id="primaryQuestionnaire--${id}"><fieldset><legend><div data-automation-id="richText"><p><b>${label}</b><abbr title="required">*</abbr></p></div></legend><div>${inner}</div>${refused.has(id) ? `<p id="error1-${id}" data-automation-id="inputAlert"><span>Error:</span> The field ${label} is required and must have a value.</p>` : ''}</fieldset></div>`;
+const pickOne = (id, label, options, required = true) => ask(id, label, `<button type="button" id="${id}" name="${id}" aria-haspopup="listbox" aria-label="${data[id] ?? 'Select One'}${required ? ' Required' : ''}" ${refused.has(id) ? `aria-invalid="true" aria-describedby="error1-${id}"` : ''} value="${data[id] ?? ''}" data-options="${options.join('|')}">${data[id] ?? 'Select One'}</button><input type="text" value="" class="bare">`).replace(required ? '' : '<abbr title="required">*</abbr>', '');
+
 const experience = n => `<div role="group" aria-labelledby="we${n}"><h4 id="we${n}">Work Experience ${n}</h4>${text(`title${n}`, 'Job Title')}${text(`company${n}`, 'Company')}${text(`place${n}`, 'Location', false)}${tick(`now${n}`, 'I currently work here', false, 'currentlyWorkHere')}${month(`from${n}`, 'From')}<span id="to${n}">${data[`now${n}`] ? '' : month(`till${n}`, 'To')}</span>${field(`desc${n}`, 'Role Description', `<textarea id="desc${n}">${data[`desc${n}`] ?? ''}</textarea>`, false)}</div>`;
 const education = n => `<div role="group" aria-labelledby="ed${n}"><h4 id="ed${n}">Education ${n}</h4>${prompt(`school${n}`, 'School or University', ['State College', 'State University', 'Technical University'])}${list(`degree${n}`, 'Degree', ['Select One', 'High School', 'Bachelors or Equivalent Experience', "Diploma to a Bachelor's Degree", "Bachelor to Master's Degree", 'Bachelors', 'Masters', 'Doctorate (PhD)'])}${prompt(`field${n}`, 'Field of Study', ['Biology', 'Mathematics', 'Music'], false)}${text(`gpa${n}`, 'Overall Result (GPA)', false)}${month(`since${n}`, 'From', ['Year'], false)}${month(`until${n}`, 'To (Actual or Expected)', ['Year'], false)}</div>`;
 const section = (key, title, make) => `<div role="group" aria-labelledby="${key}-h"><h3 id="${key}-h">${title}</h3>${Array.from({ length: blocks[key] }, (_, i) => make(i + 1)).join('')}<button type="button" data-automation-id="add-button" data-add="${key}">${blocks[key] ? 'Add Another' : 'Add'}</button></div>`;
@@ -44,12 +49,15 @@ const PAGES = {
     + `<h3>Phone</h3>` + list('phoneType', 'Phone Device Type', ['Select One', 'Home', 'Home Cellular']) + prompt('phoneCode', 'Country Phone Code', ['Canada (+1)', 'United States of America (+1)']) + text('phone', 'Phone Number') + text('ext', 'Phone Extension', false),
   3: () => section('exp', 'Work Experience', experience) + section('edu', 'Education', education) + `<div role="group" aria-labelledby="sk"><h3 id="sk">Skills</h3>${prompt('skills', 'Type to Add Skills', ['Python (Programming Language)', 'Python Django', 'TypeScript', 'Welding'], false)}</div>`
     + `<div role="group" aria-labelledby="cv"><h3 id="cv">Resume/CV</h3><div data-automation-id="attachments-FileUpload"><p>Upload a file (5MB max)</p><div data-automation-id="file-upload-drop-zone"><button type="button" data-automation-id="select-files">Select files</button><input type="file" data-automation-id="file-upload-input-ref" style="display:none" multiple></div><div id="files">${data.files ?? ''}</div></div></div>`,
-  4: () => list('q1', 'Are you legally authorized to work in the United States?', YN) + list('q2', 'Will you now or in the future require sponsorship for employment visa status?', YN) + field('q3', 'What draws you to robotics?', `<textarea id="q3" aria-required="true" maxlength="500">${data.q3 ?? ''}</textarea>`) + list('q4', 'When do you expect to graduate?', ['Select One', 'December 2027', 'May 2028', 'December 2028', 'May 2029']),
+  4: () => pickOne('q0', 'Do you meet the minimum age requirement for unrestricted employment in the country for which you are applying?', YN) + pickOne('q1', 'Are you legally authorized to work in the United States?', YN)
+    + pickOne('q5', 'Do you have the unrestricted legal authorization to work in the country for which you are applying?', YN) + (data.q5 === 'No' ? ask('q6', 'If the answer to the above question is No, please provide details regarding your requirement for work authorization.', `<textarea id="q6" aria-required="true">${data.q6 ?? ''}</textarea>`) : '')
+    + pickOne('q2', 'Will you now or in the future require sponsorship for employment visa status?', YN) + pickOne('q7', 'How would you like to receive updates about your application? SMS only available in: Canada and the United States.', ['Select One', 'Email only', 'Email &amp; SMS (*I agree to receive text messages about my application)'])
+    + (store.strict ? pickOne('q8', 'Other', YN, false) : '') + field('q3', 'What draws you to robotics?', `<textarea id="q3" aria-required="true" maxlength="500">${data.q3 ?? ''}</textarea>`) + list('q4', 'When do you expect to graduate?', ['Select One', 'December 2027', 'May 2028', 'December 2028', 'May 2029']),
   5: () => list('gender', 'Gender', ['Select One', 'Female', 'Male', 'I do not wish to answer']) + list('race', 'Race/Ethnicity', ['Select One', 'Asian', 'White', 'I do not wish to answer']) + list('veteran', 'Veteran Status', ['Select One', 'I am a veteran', 'I am not a veteran', 'I do not wish to self-identify']) + tick('terms', 'Yes, I have read and consent to the terms and conditions'),
   6: () => `<p>Voluntary Self-Identification of Disability</p>` + list('lang', 'Language', ['English', 'Spanish']) + text('name', 'Name') + `<div data-automation-id="formField"><fieldset><legend>Please check one of the boxes below:<abbr title="required">*</abbr></legend>${['Yes, I have a disability, or have had one in the past', 'No, I do not have a disability and have not had one in the past', 'I do not want to answer'].map((v, i) => `<div><input type="checkbox" id="dis${i}" ${data['dis' + i] ? 'checked' : ''}><label for="dis${i}" style="display:inline">${v}</label></div>`).join('')}</fieldset></div>`,
   7: () => `<h2>Review</h2><pre>${JSON.stringify(data, null, 1).replace(/</g, '&lt;')}</pre>`,
 };
-const NEED = { 2: ['source', 'before', 'country', 'first', 'last', 'line1', 'city', 'state', 'zip', 'phoneType', 'phoneCode', 'phone'], 3: [], 4: ['q1', 'q2', 'q3', 'q4'], 5: ['terms'], 6: ['name'], 7: [] };
+const NEED = { 2: ['source', 'before', 'country', 'first', 'last', 'line1', 'city', 'state', 'zip', 'phoneType', 'phoneCode', 'phone'], 3: [], 4: ['q0', 'q1', 'q5', 'q2', 'q7', 'q3', 'q4'], 5: ['terms'], 6: ['name'], 7: [] };
 
 function draw() {
   if (!location.pathname.includes('/apply')) {
@@ -68,14 +76,14 @@ let popup = null, owner = null;
 const shut = () => { popup?.remove(); popup = owner = null; };
 function show(control, options, choose) {
   shut(); owner = control;
-  popup = E(`<ul role="listbox" id="lb">${options.map(o => `<li role="option"><div>${o}</div></li>`).join('')}</ul>`);
+  popup = E(`<ul role="listbox" id="lb">${options.map(o => `<li role="option"><div>${control.id === 'skills' ? '<div><input type="checkbox" value=""></div>' : ''}<div>${o}</div></div></li>`).join('')}</ul>`);
   control.setAttribute('aria-controls', 'lb');
-  popup.querySelectorAll('li').forEach((li, i) => li.addEventListener('click', () => { shut(); choose(options[i]); }));
+  popup.querySelectorAll('li').forEach((li, i) => li.addEventListener('click', () => { if (control.id !== 'skills') shut(); choose(options[i]); }));
   document.body.append(popup);
 }
 document.addEventListener('click', event => {
   const t = event.target, b = t.closest('button, [role=button], input'), id = b?.dataset?.automationId;
-  if (b?.getAttribute('aria-haspopup') === 'listbox') return void later(() => show(b, b.dataset.options.split('|'), v => { if (v === 'Select One') delete data[b.id]; else data[b.id] = v; b.textContent = v; b.value = v; }));
+  if (b?.getAttribute('aria-haspopup') === 'listbox') return void later(() => show(b, b.dataset.options.split('|'), v => { if (v === 'Select One') delete data[b.id]; else data[b.id] = v; b.textContent = v; b.value = v; if (b.name) { b.setAttribute('aria-label', `${v} Required`); refused.delete(b.id); if (b.id === 'q5') setTimeout(draw, 150); } }));
   if (isPrompt(b)) return void later(() => show(b, ['By Category', 'All'].slice(0, 0).concat(b.id === 'source' || b.id === 'phoneCode' ? b.dataset.options.split('|') : []), v => pickPrompt(b, v)));
   if (id === 'click_filter') { person = event.isTrusted; b.previousElementSibling.click(); person = false; return; }
   if (id === 'utilityButtonSignIn') { window.header = (window.header ?? 0) + 1; return; }
@@ -93,7 +101,7 @@ function pickPrompt(input, value) {
 let person = false;   // only a click by a person sends the form; for any other there is no error either
 document.addEventListener('submit', event => { event.preventDefault(); if (person) account(event.submitter.dataset.automationId); else window.ignored = (window.ignored ?? 0) + 1; });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') return shut();
+  if (event.key === 'Escape') return owner?.id === 'skills' ? undefined : shut();   // that list stays open
   if (event.keyCode !== 13 || !isPrompt(event.target)) return;
   const b = event.target; later(() => { const hits = b.dataset.options.split('|').filter(o => o.toLowerCase().includes(b.value.toLowerCase())); show(b, hits.length ? hits : ['No Items.'], v => pickPrompt(b, v)); });
 });
@@ -119,7 +127,10 @@ function account(what) {
 }
 function next() {
   if (step === 7) { window.submitted++; root.innerHTML = '<h2>Congratulations!</h2><p>Your application has been submitted.</p>'; return; }
-  errors = NEED[step].filter(id => data[id] !== true && !data[id]?.length).map(id => `The field ${id} is required and must have a value`);
+  const need = step === 4 ? [...NEED[4], ...(data.q5 === 'No' ? ['q6'] : []), ...(store.strict ? ['q8'] : [])] : NEED[step], missing = need.filter(id => data[id] !== true && !data[id]?.length);
+  refused.clear();
+  if (step === 4 && missing.length) { missing.forEach(id => refused.add(id)); draw(); root.prepend(E('<div><div><h3><button type="button" aria-expanded="true">Errors Found</button></h3></div></div>')); return; }   // no banner here
+  errors = missing.map(id => `The field ${id} is required and must have a value`);
   if (step === 3) for (let n = 1; n <= blocks.exp; n++) for (const id of [`title${n}`, `company${n}`, `from${n}-m`, `from${n}-y`]) if (!data[id]) errors.push(`The field ${id} is required`);
   if (step === 3 && new Set(data.skills).size < (data.skills?.length ?? 0)) errors.push('You cannot enter duplicate skills.');
   if (!errors.length) { if (step === 3) { store.draft = { files: data.files, skills: data.skills }; save(); } step++; }

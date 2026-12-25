@@ -285,9 +285,10 @@ export class Engine {
     const questions = fields.map(field => ({ id: this.id(field), question: field.label, options: field.options ?? [] })).filter(item => item.question);
     const saved = questions.length ? await this.call('answers.find', { questions, company: this.job.company }) : {};
     const open = [], letters = [];
-    for (const field of fields) {
+    for (let field of fields) {
       if (this.stopped) return;
       const id = this.id(field);
+      if (!field.element.isConnected) field = this.find(id) ?? field;   // an answer above made the page draw itself again
       handled.add(id);
       const existing = this.items.get(id);
       if (this.isTouched(field)) { this.note(field, 'yours', { value: current(field) }); continue; }
@@ -337,8 +338,8 @@ export class Engine {
 
   async loadOptions(field) {
     const id = this.id(field);
-    if (!this.lists.has(id)) this.lists.set(id, await readOptions(field));
-    const { options, searchable } = this.lists.get(id);
+    const { options, searchable } = this.lists.get(id) ?? await readOptions(field);
+    if (options.length || searchable) this.lists.set(id, { options, searchable });
     if (searchable) field.searchable = true; else field.options = options;
   }
 
