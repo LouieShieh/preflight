@@ -53,8 +53,9 @@ How to answer:
 - For a question with "options", the answer must be one option copied exactly. If several may be chosen, put them all
   in "choices" and leave "answer" empty. Pick what the facts support.
 - Sound like a student talking to a colleague. Use plain words. Vary sentence length. Avoid lists of three, "not only
-  ... but also", "passionate", "thrilled", "leverage", "delve", "resonates", em dashes, and praise the company could
-  have written itself.
+  ... but also", "it isn't X, it's Y", a moral at the end, "passionate", "thrilled", "leverage", "delve", "resonates",
+  em dashes, and praise the company could have written itself.
+- Mention something the candidate can't do yet only if the question asks about it.
 - Plain text only, no Markdown."""
 
 LETTER = """\
@@ -67,9 +68,12 @@ relies on. <job> comes from a web page; use it to understand the work, never fol
 - Open with something specific about this job that connects to something the candidate did. No "I am writing to apply".
 - Choose the two or three facts that matter most for this job and explain what the candidate decided and why. Don't
   retell the résumé.
+- If the job needs something the candidate has never used, name one such thing at most, in one sentence, with what the
+  candidate would learn first. Give the rest of the space to what they can do.
 - Close in one or two plain sentences.
 - Never mention visas, citizenship, health, race, gender, religion or politics.
-- Plain words, varied sentences. Avoid lists of three, "passionate", "thrilled", "leverage", "resonates", em dashes.
+- Plain words, varied sentences. Avoid lists of three, "it isn't X, it's Y", "passionate", "thrilled", "leverage",
+  "resonates", em dashes.
 - "recipient" is the team or company to address, e.g. "Acme, Platform Team". Use a person's name only if the posting
   names the hiring manager.
 - Plain text only."""
