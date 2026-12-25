@@ -48,7 +48,7 @@ const SAME = { male: 'man', man: 'male', female: 'woman', woman: 'female' };
  */
 export function pickGroup(options, text) {
   const parts = name => [name, ...name.split(/\s*[/,;]\s*|\s+or\s+/i)].map(bare).filter(Boolean);
-  const list = real(options).map(option => [option, parts(option.replace(/\s*\([^]*$/, ''))]);
+  const list = real(options).map(option => [option, parts(option.replace(/^\s*\d+[.)]\s*/, '').replace(/\s*\([^]*$/, ''))]);
   const mine = parts(String(text ?? ''));
   const wider = mine.filter(name => /^(north|south|east|west|central)\w* (east\w* )?asian$/.test(name)).map(() => 'asian');
   for (const name of [...mine, ...mine.map(name => SAME[name]), ...wider].filter(Boolean)) {

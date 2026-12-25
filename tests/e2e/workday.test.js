@@ -46,7 +46,9 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   assert.deepEqual([data.school1, data.degree1, data.field1, data.skills], [['State University'], 'Bachelors', ['Mathematics'], ['Python (Programming Language)', 'TypeScript']]);
   assert.match(data.files, /Ada_Resume\.pdf/);
   assert.ok(data.fileSize > 1_500_000, 'the whole file arrived');
-  assert.deepEqual([data.q1, data.q2, data.q4, data.gender, data.race], ['Yes', 'Yes', 'December 2028', 'I do not wish to answer', 'I do not wish to answer']);
+  assert.deepEqual([data.q1, data.q2, data.q4, data.gender], ['Yes', 'Yes', 'December 2028', 'I do not wish to answer']);
+  assert.deepEqual(Object.keys(data).filter(key => key.startsWith('race')), ['race4'], 'one box of the list, and none was clicked on and off');
+  assert.deepEqual(run.items.filter(item => item.step === 'Voluntary Disclosures').map(item => item.label), ['Please select your Gender:', 'Please select your Race/Ethnicity:', 'Veteran Status', 'Yes, I have read and consent to the terms and conditions']);
   assert.deepEqual([data.q0, data.q5, data.q6, data.q7], ['Yes', 'No', 'I am an F-1 student and may work under CPT.', 'Email only']);
   assert.deepEqual(run.items.filter(item => ['TypeScript', 'Unnamed field'].includes(item.label)), [], 'the boxes in the open list of skills are not questions');
   assert.match(data.q3, /Drafted answer/);

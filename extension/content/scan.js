@@ -10,7 +10,7 @@ const IGNORED_TYPES = new Set(['hidden', 'submit', 'button', 'image', 'reset', '
 const NOT_THE_FORM = 'header, nav, footer, [role="search"], [role="navigation"], #onetrust-consent-sdk, [id*="cookie" i], [class*="cookie-" i], '
   + '.iti__country-container, .iti__flag-container, .iti__dropdown-content, .grecaptcha-badge, [data-preflight]';
 const TRAP = /\brobots?\b|honey ?pot|leave (this|it|the)?.{0,20}(blank|empty)|if you('| a)re (a )?human|do not (fill|enter)/i;
-const GENERIC = /^(select( an?)?( option| one)?|search|type (here|to search).*|choose.*|please select.*|enter .{0,12}|required|toggle.*|open.*|yes|no|attach|upload.*|browse.*|start typing.*|your answer|answer|text)?[.…]*$/i;
+const GENERIC = /^(select( an?)?( option| one)?|search|type (here|to search).*|choose.*|please select(?! your (?!answer|choice|option|response|selection)).*|grid|enter .{0,12}|required|toggle.*|open.*|yes|no|attach|upload.*|browse.*|start typing.*|your answer|answer|text)?[.…]*$/i;
 const PARTS = { month: /^(month|mm)$/, day: /^(day|dd)$/, year: /^(year|yyyy|yy)$/ };
 const LABELISH = 'legend, label, h1, h2, h3, h4, h5, h6, strong, b, [class*="label" i], [class*="question" i], [class*="title" i], [class*="heading" i]';
 
@@ -223,7 +223,8 @@ function choiceGroups(list, controls) {
   for (const { element, kind } of list) {
     // Radio buttons belong together by name. Checkbox names are used in all sorts of ways, so there the box around them decides.
     const byName = element.name && names[nameOf(element)] > 1 ? nameOf(element) + (element.form?.id ?? '') : null;
-    const box = [...ancestors(element)].slice(0, 6).find(up => {
+    const box = [...ancestors(element)].slice(0, 12).find((up, level) => {
+      if (level > 5 && !up.matches('[data-automation-id$="CheckboxGroup"]')) return false;   // Workday draws some lists as a table
       if (!up.matches('fieldset, [role="group"], [role="radiogroup"], ul, ol, [data-field-path]') && !(kind === 'checkbox' && sideBySide(up, list))) return false;
       if (controls.filter(other => !list.includes(other) && inside(other.element, up)).length > 1) return false;   // one: "Other: ____"
       const all = list.filter(other => inside(other.element, up)).map(other => optionText(other.element).length);

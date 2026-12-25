@@ -147,6 +147,7 @@ test('a group written in your own words', () => {
   assert.equal(o.pickGroup(['White', 'Asian', 'Two or More Races'], mine), 'Asian');
   assert.equal(o.pickGroup(['White (Not Hispanic or Latino)', 'Asian (Not Hispanic or Latino)'], mine), 'Asian (Not Hispanic or Latino)');
   assert.equal(o.pickGroup(['White', 'Asian or Asian American', 'White and Asian'], 'East Asian'), 'Asian or Asian American');
+  assert.equal(o.pickGroup(['1. Hispanic or Latino (United States of America)', '5. Asian (Not Hispanic or Latino) (United States of America)', '7. Two or More Races (Not Hispanic or Latino) (United States of America)'], mine), '5. Asian (Not Hispanic or Latino) (United States of America)');
   assert.equal(o.pickGroup(['East Asian', 'South Asian', 'White'], mine), 'East Asian');
   assert.equal(o.pickGroup(['South Asian', 'White and Asian', 'White'], mine), null);
   assert.equal(o.pickGroup(['White', 'Native Hawaiian or Other Pacific Islander'], 'Native Hawaiian'), 'Native Hawaiian or Other Pacific Islander');
