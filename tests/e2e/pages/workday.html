@@ -17,7 +17,11 @@ let step = 1, blocks = { exp: 0, edu: 0 }, errors = [];
 const field = (id, label, inner, required = true) => `<div data-automation-id="formField" data-automation-id2="formField-${id}"><label for="${id}">${label}${required ? '<abbr title="required">*</abbr>' : ''}</label>${inner}</div>`;
 const text = (id, label, required = true) => field(id, label, `<input type="text" id="${id}" data-automation-id="${id}" aria-required="${required}" value="${data[id] ?? ''}">`, required);
 const list = (id, label, options, required = true) => field(id, label, `<button type="button" id="${id}" aria-haspopup="listbox" aria-label="${label} ${data[id] ?? 'Select One'} ${required ? 'Required' : ''}" value="${data[id] ?? ''}" data-options="${options.join('|')}">${data[id] ?? 'Select One'}</button>`, required);
-const prompt = (id, label, options, required = true) => field(id, label, `<div data-automation-id="multiSelectContainer"><input id="${id}" data-automation-id="searchBox" placeholder="Search" aria-required="${required}" autocomplete="off" data-options="${options.join('|')}"><ul data-automation-id="selectedItemList" style="list-style:none;padding:0">${(data[id] ?? []).map(v => `<li><div data-automation-id="selectedItem">${v}</div></li>`).join('')}</ul></div>`, required);
+// Some sites mark the input as "searchBox" and some don't. What is chosen looks like an option itself.
+const pills = id => (data[id] ?? []).map(v => `<li role="presentation" data-automation-id="menuItem"><div role="option" data-automation-id="selectedItem" aria-label="${v}, press delete to clear value"><p data-automation-id="promptOption" data-automation-label="${v}">${v}</p></div></li>`).join('');
+const said = id => `${(data[id] ?? []).length} items selected${(data[id] ?? []).map(v => `, ${v}`).join('')}`;
+const isPrompt = input => input?.dataset?.automationId === 'searchBox' || input?.dataset?.uxiWidgetType === 'selectinput';
+const prompt = (id, label, options, required = true) => field(id, label, `<div data-automation-id="multiSelectContainer"><div data-automation-id="multiselectInputContainer"><div><input id="${id}" ${id === 'skills' ? 'data-automation-id="searchBox"' : 'data-uxi-widget-type="selectinput"'} placeholder="Search" aria-required="${required}" aria-describedby="${id}-said" autocomplete="off" data-options="${options.join('|')}"><div id="${id}-said" data-automation-id="promptAriaInstruction">${said(id)}</div><ul role="listbox" data-automation-id="selectedItemList" style="list-style:none;padding:0">${pills(id)}</ul></div></div></div>`, required);
 const month = (id, label) => `<div data-automation-id="formField"><fieldset><legend>${label}<abbr title="required">*</abbr></legend><div role="group"><input data-automation-id="dateSectionMonth-input" id="${id}-m" aria-label="Month" role="spinbutton" size="2" value="${data[id + '-m'] ?? ''}">/<input data-automation-id="dateSectionYear-input" id="${id}-y" aria-label="Year" role="spinbutton" size="4" value="${data[id + '-y'] ?? ''}"></div></fieldset></div>`;
 const radio = (id, label) => `<div data-automation-id="formField"><fieldset><legend>${label}<abbr title="required">*</abbr></legend>${['Yes', 'No'].map((v, i) => `<div><input type="radio" id="${id}${i}" name="${id}" value="${v}" ${data[id] === v ? 'checked' : ''}><label for="${id}${i}" style="display:inline">${v}</label></div>`).join('')}</fieldset></div>`;
 const tick = (id, label, required = true) => `<div data-automation-id="formField"><input type="checkbox" id="${id}" aria-required="${required}" ${data[id] ? 'checked' : ''}><label for="${id}" style="display:inline">${label}</label></div>`;
@@ -70,7 +74,7 @@ function show(control, options, choose) {
 document.addEventListener('click', event => {
   const t = event.target, b = t.closest('button, [role=button], input'), id = b?.dataset?.automationId;
   if (b?.getAttribute('aria-haspopup') === 'listbox') return void later(() => show(b, b.dataset.options.split('|'), v => { if (v === 'Select One') delete data[b.id]; else data[b.id] = v; b.textContent = v; b.value = v; }));
-  if (id === 'searchBox') return void later(() => show(b, ['By Category', 'All'].slice(0, 0).concat(b.id === 'source' || b.id === 'phoneCode' ? b.dataset.options.split('|') : []), v => pickPrompt(b, v)));
+  if (isPrompt(b)) return void later(() => show(b, ['By Category', 'All'].slice(0, 0).concat(b.id === 'source' || b.id === 'phoneCode' ? b.dataset.options.split('|') : []), v => pickPrompt(b, v)));
   if (id === 'click_filter') { person = event.isTrusted; b.previousElementSibling.click(); person = false; return; }
   if (id === 'utilityButtonSignIn') { window.header = (window.header ?? 0) + 1; return; }
   if (b?.dataset?.add) { blocks[b.dataset.add]++; return void later(draw); }
@@ -83,12 +87,12 @@ document.addEventListener('click', event => {
 }, true);
 function pickPrompt(input, value) {
   if (input.id === 'source' && SOURCES[value]) return void later(() => show(input, SOURCES[value], inner => pickPrompt(input, inner)));
-  data[input.id] = input.id === 'skills' ? [...(data.skills ?? []), value] : [value]; input.value = ''; input.parentElement.querySelector('ul').innerHTML = data[input.id].map(v => `<li><div data-automation-id="selectedItem">${v}</div></li>`).join(''); }
+  data[input.id] = input.id === 'skills' ? [...(data.skills ?? []), value] : [value]; input.value = ''; input.parentElement.querySelector('ul').innerHTML = pills(input.id); document.getElementById(`${input.id}-said`).textContent = said(input.id); }
 let person = false;   // only a click by a person sends the form; for any other there is no error either
 document.addEventListener('submit', event => { event.preventDefault(); if (person) account(event.submitter.dataset.automationId); else window.ignored = (window.ignored ?? 0) + 1; });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') return shut();
-  if (event.keyCode !== 13 || event.target.dataset.automationId !== 'searchBox') return;
+  if (event.keyCode !== 13 || !isPrompt(event.target)) return;
   const b = event.target; later(() => { const hits = b.dataset.options.split('|').filter(o => o.toLowerCase().includes(b.value.toLowerCase())); show(b, hits.length ? hits : ['No Items.'], v => pickPrompt(b, v)); });
 });
 document.addEventListener('change', event => {

@@ -1,6 +1,6 @@
 // Puts an answer into a control the way a person would, then checks that the page took it.
 
-import { all, closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible } from './dom.js';
+import { all, closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible, workdayPrompt } from './dom.js';
 import { press } from './guard.js';
 import { pick, pickSimilar, real } from './options.js';
 import { current, isOn } from './scan.js';
@@ -20,7 +20,7 @@ const fire = (element, type, Kind = Event, extra = {}) => element.dispatchEvent(
 
 /** Enter could submit the form, so it is only sent to Workday's search boxes, which search on nothing else. */
 function key(element, name) {
-  if (name === 'Enter' && element.getAttribute('data-automation-id') !== 'searchBox') return;
+  if (name === 'Enter' && !workdayPrompt(element)) return;   // elsewhere Enter could send the form
   const keyCode = { Enter: 13, Escape: 27, ArrowDown: 40 }[name];   // Workday's search looks only at this old number
   for (const type of ['keydown', 'keyup']) fire(element, type, KeyboardEvent, { key: name, code: name, keyCode, which: keyCode });
 }
@@ -133,7 +133,8 @@ function shown(field, before) {
   const lists = [...referenced(element, 'aria-controls'), ...referenced(element, 'aria-owns')];
   let options = lists.flatMap(list => all(OPTION, list));
   if (!options.length) options = all(OPTION).filter(option => !before.has(option));
-  options = options.filter(option => visible(option) && option.getAttribute('aria-disabled') !== 'true');
+  // What is chosen already looks like an option on Workday
+  options = options.filter(option => visible(option) && option.getAttribute('aria-disabled') !== 'true' && !closest(option, '[data-automation-id="selectedItem"]'));
   // A wrapper around the options can match as well; keep the innermost
   return options.filter(option => !options.some(other => other !== option && inside(other, option))).filter(option => !BUSY.test(oneLine(option.textContent)));
 }
@@ -152,7 +153,7 @@ async function open(field) {
     press(field.element);
     options = await until(list, 500);
   }
-  if (!options && field.element.nodeName === 'INPUT' && field.element.getAttribute('data-automation-id') !== 'searchBox') {
+  if (!options && field.element.nodeName === 'INPUT' && !workdayPrompt(field.element)) {
     key(field.element, 'ArrowDown');
     options = await until(list, 500);
   }

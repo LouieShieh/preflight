@@ -66,6 +66,9 @@ export function* ancestors(node) {
   for (let up = parent(node); up; up = parent(up)) yield up;
 }
 
+/** Workday's search box with its chosen entries. The input is marked "searchBox" on some sites only, but its container always is. */
+export const workdayPrompt = element => closest(element, '[data-automation-id="multiSelectContainer"]');
+
 export function closest(node, selector) {
   if (node.matches?.(selector)) return node;
   for (const up of ancestors(node)) if (up.matches(selector)) return up;

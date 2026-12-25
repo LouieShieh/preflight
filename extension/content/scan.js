@@ -1,6 +1,6 @@
 // Finds the questions on the page: which control, what it asks, what the choices are.
 
-import { all, ancestors, closest, inside, oneLine, parent, referenced, textOf, visible, walk } from './dom.js';
+import { all, ancestors, closest, inside, oneLine, parent, referenced, textOf, visible, walk, workdayPrompt } from './dom.js';
 import { real } from './options.js';
 import { plain } from './text.js';
 
@@ -29,7 +29,7 @@ function kindOf(element) {
   if (element.nodeName === 'TEXTAREA' || element.isContentEditable) return 'textarea';
   if (element.type === 'month') return 'date';
   if (['file', 'password', 'date'].includes(element.type)) return element.type;
-  if (element.getAttribute('data-automation-id') === 'searchBox') return 'combobox';
+  if (workdayPrompt(element)) return 'combobox';
   if (parent(element)?.querySelector(':scope > .dropdown-container .dropdown-results')) return 'combobox';   // Lever's location
   if (element.getAttribute('aria-autocomplete') === 'list' || element.getAttribute('aria-haspopup') === 'listbox') return 'combobox';
   return 'text';
