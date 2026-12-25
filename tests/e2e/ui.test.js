@@ -51,6 +51,12 @@ describe('settings and side panel', () => {
     await button(accounts, 'Forget');
     await button(accounts, 'Really forget it?');
     await shows(accounts, 'No accounts yet.');
+    await enter(accounts, '#own', 'My-0wn-Password');
+    await button(accounts, 'Use this password');
+    await shows(accounts, 'New accounts get your own password.');
+    assert.ok(!(await accounts.evaluate('document.body.innerHTML')).includes('My-0wn-Password'));
+    await button(accounts, 'Go back to random passwords');
+    await shows(accounts, 'Each job site gets its own random password.');
     for (const where of ['applications', 'setup']) assert.deepEqual((await settings(where)).errors, []);
   });
 

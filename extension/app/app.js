@@ -119,7 +119,7 @@ function hostOf(text) {
 }
 
 async function accountsPage() {
-  const accounts = await call('account.list');
+  const [accounts, own] = await Promise.all([call('account.list'), call('account.own')]);
   const copyPassword = ({ site }) => button('button.plain', 'Copy password', async element => {
     const found = await call('account.find', { site });
     if (!found) throw new Error('Not in the keychain any more.');
@@ -131,8 +131,8 @@ async function accountsPage() {
     await show();
   });
   const row = account => [
-    [account.site, account.state !== 'active' && h('p.small.warn', account.state === 'sent' ? 'Signed up, not signed in yet' : 'Sign-up not finished')],
-    account.email, account.created, [copyPassword(account), forget(account)],
+    [account.site, account.state !== 'active' && h('p.small.warn', ({ sent: 'Signed up, not signed in yet', guess: 'Not signed in yet', refused: 'Your own password does not work here' })[account.state] ?? 'Sign-up not finished')],
+    account.email, account.created, [account.state !== 'refused' && copyPassword(account), forget(account)],
   ];
   const site = h('input', { id: 'site', placeholder: 'acme.wd5.myworkdayjobs.com', spellcheck: false });
   const email = h('input', { id: 'email', type: 'email', autocomplete: 'off' });
@@ -143,8 +143,19 @@ async function accountsPage() {
     await call('account.save', { site: host, email: email.value.trim(), password: password.value });
     await show();
   });
+  const mine = h('input', { id: 'own', type: 'password', autocomplete: 'new-password' });
+  const setOwn = button('button.main', 'Use this password', async () => {
+    if (!mine.value) throw new Error('Type the password first.');
+    await call('account.set_own', { password: mine.value });
+    await show();
+  });
+  const random = button('button', 'Go back to random passwords', async () => { await call('account.set_own', { password: '' }); await show(); });
   return h('div.stack', h('h1', 'Accounts'),
-    h('p.soft', 'Each job site gets its own random password, kept in the macOS keychain. You can also find them in Keychain Access by searching for "Preflight".'),
+    h('p.soft', 'Passwords are kept in the macOS keychain. You can also find them in Keychain Access by searching for "Preflight".'),
+    h('section.entry', h('h2', 'Password for new accounts'),
+      h('p', own ? 'New accounts get your own password. Accounts that exist already keep theirs.' : 'Each job site gets its own random password.'),
+      h('div.fields', field(own ? 'Change your own password' : 'Use my own password instead', mine, { wide: true, help: 'The same one on every site: easy to remember, but if one site leaks it, it opens the others too.' })),
+      h('div.row', setOwn, own && random)),
     accounts.length ? table(['Site', 'Email', 'Created'], accounts.map(row)) : h('p', 'No accounts yet.'),
     h('section.entry', h('h2', 'Add an account you already have'),
       h('div.fields', field('Site', site, { wide: true, help: 'The address of the sign-in page. Preflight uses the account only there.' }), field('Email', email), field('Password', password)),

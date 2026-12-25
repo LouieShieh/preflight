@@ -102,6 +102,11 @@ class ServiceTest(Base):
         self.assertEqual((before["same"]["applied"], [item["title"] for item in before["company"]], before["complete"]), ("2026-12-01", ["Old"], True))
         self.assertEqual(self.service.handle("account.known", {"site": "acme.wd5.myworkdayjobs.com"}), 1)
         self.assertEqual(self.service.handle("account.known", {"site": "bolt.example"}), 0)
+        self.assertFalse(self.service.handle("account.own", {}))
+        self.service.handle("account.set_own", {"password": "My-0wn-Password"})
+        self.assertTrue(self.service.handle("account.own", {}) is True, "the page is told that there is one, not which")
+        self.assertIsNone(self.service.handle("account.guess", {"site": "bolt.example"}))
+        self.assertEqual(self.service.handle("account.guess", {"site": "acme.wd5.myworkdayjobs.com"})["password"], "My-0wn-Password")
 
         added = self.service.handle("queue.add", {"text": "1. Acme — Tester\nhttps://jobs.example/acme/7\n2. Bolt — Noted\nhttps://bolt.example/3"})
         self.assertEqual((added["found"], added["added"], [job["company"] for job in added["applied"]]), (2, 1, ["Acme"]))

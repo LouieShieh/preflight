@@ -11,7 +11,7 @@ Fills in job applications from your own profile, up to the Submit button. You re
 
 - Presses Apply, goes from page to page and fills in what it knows: contact details, address, education, job history,
   work authorization, the usual yes/no questions.
-- Creates an account when a site insists on one, with a random password per site that is kept in the macOS keychain.
+- Creates an account when a site insists on one, with a random password per site or one of your own, kept in the macOS keychain.
   Workday only accepts a person's click on Create Account and Sign In, so there it fills everything in and leaves that click to you.
 - Attaches your résumé.
 - Has Claude draft the open questions and a cover letter from a list of facts you wrote. The letter is saved as a PDF in

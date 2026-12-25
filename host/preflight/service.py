@@ -148,6 +148,22 @@ class Service:
         """How often you applied through this site before Preflight, so that you probably have an account there."""
         return tracker.hosts(self._tracker()).get(site.lower(), 0)
 
+    def do_account_guess(self, site):
+        """Only where the tracker says that you have applied before."""
+        return self.accounts.guess(site, profile.get(self.profile, "contact.email")) if self.do_account_known(site) else None
+
+    def do_account_refuse(self, site):
+        self.accounts.refuse(site)
+
+    def do_account_refused(self, site):
+        return self.accounts.refused(site)
+
+    def do_account_own(self):
+        return bool(self.accounts.own())
+
+    def do_account_set_own(self, password):
+        self.accounts.set_own(password)
+
     def do_account_list(self):
         return self.accounts.list()
 

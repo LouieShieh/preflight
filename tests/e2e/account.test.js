@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
 import { routes } from './pages.js';
@@ -66,6 +68,44 @@ describe('accounts', () => {
     assert.match((await world.rest(page)).message, /pressed Sign in, but the page stayed as it was/);
     await new Promise(resolve => setTimeout(resolve, 2500));
     assert.equal(await page.evaluate('window.pressed'), 1);
+  });
+
+  test('the password the user has everywhere', { timeout: 60_000 }, async () => {
+    const OWN = 'My-0wn-Password', call = (method, params) => world.send({ type: 'call', method, params });
+    const visit = async (host, users, mode) => {
+      const page = await world.open(world.url(host, '/account?mode=form'));
+      await page.evaluate(`localStorage.users = '${JSON.stringify(users)}'`);
+      page.url = world.url(host, `/account?mode=${mode}`);
+      await page.goto(page.url);
+      await world.start(page);
+      return { page, run: await world.rest(page), account: await stored(`${host}:${port()}`), attempts: await page.evaluate('localStorage.attempts ?? "0"') };
+    };
+    await call('account.set_own', { password: OWN });
+
+    const fresh = await visit('own1.example.com', {}, 'up');
+    assert.deepEqual([fresh.run.message, fresh.account.state], [READY, 'active']);
+    assert.equal(await fresh.page.evaluate('JSON.parse(localStorage.users)["ada@example.edu"]'), OWN);
+
+    // The site says there is an account already: one try to sign in with the same password
+    const mine = await visit('own2.example.com', { 'ada@example.edu': OWN }, 'up');
+    assert.deepEqual([mine.run.message, mine.account?.state, mine.attempts], [READY, 'active', '1']);
+    const other = await visit('own3.example.com', { 'ada@example.edu': 'another one' }, 'up');
+    assert.match(other.run.message, /Your own password does not open the account/);
+    assert.deepEqual([other.account?.state, other.attempts], ['refused', '1']);
+
+    // Applied there before Preflight: signs in without asking, once
+    const table = path.join(world.home, 'mine.csv');
+    await writeFile(table, `Company,Title,URL,Applied\n${['own4', 'own5'].map(name => `Acme,Tester,${world.url(`${name}.example.com`, '/jobs/1')},2026-12-01`).join('\n')}\n`);
+    await call('profile.set', { path: 'documents.tracker', value: table });
+    const before = await visit('own4.example.com', { 'ada@example.edu': OWN }, 'up');
+    assert.deepEqual([before.run.message, before.account?.state, before.attempts], [READY, 'active', '1']);
+    const changed = await visit('own5.example.com', { 'ada@example.edu': 'another one' }, 'in');
+    assert.match(changed.run.message, /Your own password does not open the account/);
+    assert.deepEqual([changed.account?.state, changed.attempts], ['refused', '1']);
+    await world.send({ type: 'page', tabId: changed.page.tab, command: 'continue' });
+    await world.app.waitFor(async tab => /does not open. Sign in/.test((await chrome.storage.session.get(`run:${tab}`))[`run:${tab}`]?.message), 10_000, changed.page.tab);
+    assert.equal(await changed.page.evaluate('localStorage.attempts'), '1', 'and not again after Continue');
+    await call('account.set_own', { password: '' });
   });
 
   test('creates nothing when the user has turned that off', async () => {

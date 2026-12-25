@@ -92,7 +92,11 @@ def system_vault():
 
 class Accounts:
     """Which sites have an account, and with which email. State is "pending" while the
-    sign-up is only filled in, "sent" once it has gone out, and "active" when the site has let the user in."""
+    sign-up is only filled in, "sent" once it has gone out, and "active" when the site has let the user in.
+    "guess" is an account the user made before Preflight, tried with the password they use everywhere, and "refused"
+    one where that password was wrong: it is not tried again, since that could lock the account."""
+
+    OWN = ("your own password", "for new accounts")   # where the keychain keeps it; no site has a name like that
 
     def __init__(self, folder, vault):
         self.file = JsonFile(Path(folder) / "accounts.json", {})
@@ -103,7 +107,25 @@ class Accounts:
         if not account:
             return None
         password = self.vault.get(site, account["email"])
-        return {**account, "site": site, "password": password} if password else None
+        return {**account, "site": site, "password": password, "own": password == self.own()} if password else None
+
+    def own(self):
+        """The password the user wants for new accounts, or None for a random one per site."""
+        return self.vault.get(*self.OWN)
+
+    def set_own(self, password):
+        if not password:
+            self.vault.delete(*self.OWN)
+        elif len(password) < 8:
+            raise VaultError("job sites want at least 8 characters")
+        else:
+            self.vault.set(*self.OWN, password)
+
+    def guess(self, site, email):
+        """An account from before Preflight probably has the user's own password. None if there is no such password."""
+        if email and self.own() and site not in self.file.read():
+            self.save(site, email, self.own(), state="guess")
+        return self.find(site)
 
     def create(self, site, email):
         """Reuse the site's account if there is one. The password is saved before it is typed anywhere, so a crash
@@ -113,7 +135,7 @@ class Accounts:
         found = self.find(site)
         if found:
             return found
-        self.save(site, email, new_password(), state="pending")
+        self.save(site, email, self.own() or new_password(), state="pending")
         return self.find(site)
 
     def save(self, site, email, password, state="active"):
@@ -130,6 +152,15 @@ class Accounts:
     def sent(self, site):
         if self.file.read().get(site, {}).get("state") == "pending":
             self._mark(site, "sent")
+
+    def refuse(self, site):
+        account = self.file.read().get(site)
+        if account:
+            self.vault.delete(site, account["email"])
+            self._mark(site, "refused")
+
+    def refused(self, site):
+        return self.file.read().get(site, {}).get("state") == "refused"
 
     def confirm(self, site):
         self._mark(site, "active")

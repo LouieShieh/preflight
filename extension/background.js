@@ -6,7 +6,7 @@
 import { call } from './helper.js';
 
 const FOR_PAGES = new Set(['profile.get', 'answers.find', 'answers.save', 'claude.answer', 'letter.write', 'file.read', 'application.record', 'application.before']);
-const FOR_PAGES_OWN_SITE = new Set(['account.find', 'account.known', 'account.create', 'account.sent', 'account.confirm', 'account.delete']);
+const FOR_PAGES_OWN_SITE = new Set(['account.find', 'account.known', 'account.guess', 'account.refuse', 'account.refused', 'account.create', 'account.sent', 'account.confirm', 'account.delete']);
 const OWN = chrome.runtime.getURL('');
 
 // --- One run per tab, kept in memory-only storage so it survives page loads and worker restarts -------------------------------------------

@@ -47,6 +47,25 @@ class AccountsTest(unittest.TestCase):
         self.assertNotIn(password, (self.folder / "accounts.json").read_text())
         self.assertNotIn("password", json.dumps(self.accounts.list()))
 
+    def test_your_own_password(self):
+        old = self.accounts.create("old.example", "ada@example.com")
+        with self.assertRaises(VaultError):
+            self.accounts.set_own("short")
+        self.assertIsNone(self.accounts.guess("a.example", "ada@example.com"), "nothing to guess with")
+        self.accounts.set_own("My-0wn-Password")
+        new = self.accounts.create("new.example", "ada@example.com")
+        self.assertEqual((new["password"], new["own"], new["state"]), ("My-0wn-Password", True, "pending"))
+        self.assertEqual(self.accounts.find("old.example"), old, "an account that exists keeps its password")
+        self.assertEqual(self.accounts.guess("a.example", "ada@example.com")["state"], "guess")
+        self.assertEqual(self.accounts.guess("old.example", "ada@example.com"), old)
+        self.assertEqual([item["site"] for item in self.accounts.list()], ["a.example", "new.example", "old.example"])
+        self.assertNotIn("My-0wn-Password", (self.folder / "accounts.json").read_text())
+        self.accounts.refuse("a.example")
+        self.assertIsNone(self.accounts.guess("a.example", "ada@example.com"), "a password that was wrong is not tried again")
+        self.assertTrue(self.accounts.refused("a.example"))
+        self.accounts.set_own("")
+        self.assertNotEqual(self.accounts.create("b.example", "ada@example.com")["password"], "My-0wn-Password")
+
     def test_password_is_saved_before_the_account_is_listed(self):
         with mock.patch.object(self.accounts.vault, "set", side_effect=VaultError("locked")):
             with self.assertRaises(VaultError):

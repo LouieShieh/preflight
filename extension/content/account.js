@@ -70,16 +70,21 @@ async function swap(link, scan, arrived) {
 async function known(run, password) {
   if (run.tries.newHere) return '';
   if (password?.element.matches(':autofill') || password?.element.value) return 'Your browser knows a password for this site.';
+  if (await run.call('account.refused').catch(() => false)) return 'You seem to have an account here that your own password does not open.';
   const count = await run.call('account.known');
   return count ? `You have applied through this site ${count === 1 ? 'once' : `${count} times`} before, so you probably have an account here.` : '';
+}
+/** The saved account of this site, or else a guess: an account from before Preflight, with the password the user has everywhere. */
+async function find({ call, tries }) {
+  return await call('account.find') ?? (tries.signIn || tries.signUp || tries.newHere ? null : await call('account.guess').catch(() => null));
 }
 const GO_ON = 'Sign in, and Preflight goes on after that. If you have no account, press Continue and I create one.';
 
 /** Deal with a sign-in page. Returns null when it is done, or {ask} with what the user has to do. */
 export async function signIn(run, scan) {
   const { call, settings } = run;
-  const saved = await call('account.find'), submit = button(SIGN_IN);
-  let refusal = run.tries.handed ? complaints() : '';
+  const saved = await find(run), submit = button(SIGN_IN);
+  let refusal = run.tries.handed || run.tries.signIn ? complaints() : '';
   // Where the user presses the button, an unconfirmed account may never have been sent. Signing up finds out without a wrong password.
   const unsent = saved?.state === 'pending' && layerOf(submit) && !run.tries.signUp;
   if (saved && !run.tries.signIn && !unsent) {
@@ -95,6 +100,11 @@ export async function signIn(run, scan) {
     refusal = error;
   }
   if (saved && CONFIRM.test(refusal)) return { ask: `The site wants you to confirm your email address first ("${refusal}"). Open the link it sent you, then press ${submit ? buttonText(submit) : 'Sign In'} here again.` };
+  // The user's own password was only a guess here, and a wrong one is not kept
+  if (saved?.own && (saved.state === 'guess' || (saved.state === 'pending' && refusal))) {
+    await call('account.refuse');
+    return { ask: `Your own password does not open the account of ${saved.email} here${refusal ? ` ("${refusal}")` : ''}. Sign in or reset the password, and Preflight goes on after that.` };
+  }
   // An account that was never confirmed may not exist after all
   if (saved?.state === 'active' || run.tries.signUp) {
     return { ask: `The site did not accept the saved password for ${saved?.email ?? 'this site'}${refusal ? ` ("${refusal}")` : ''}. Sign in or reset it, and Preflight goes on after that.` };
@@ -116,13 +126,14 @@ async function taken(run, account) {
   return { ask: `You already have an account here${account ? ` with ${account.email}` : ''}. Sign in or reset the password, and Preflight goes on after that. To have it signed in next time, add it under Accounts in the settings.` };
 }
 
-/** Create an account with a new random password. It is stored before it is typed. */
+/** Create an account, with the user's own password or a new random one. It is stored before it is typed. */
 export async function signUp(run, scan) {
   const { call, settings } = run;
-  const saved = await call('account.find');
+  const saved = await find(run);
   const submit = button(CREATE), exists = run.tries.signUp && EXISTS.test(complaints());   // the site answered with a new page
-  if (exists && (run.tries.fresh || run.tries.signIn)) return taken(run, saved);
-  const reason = saved ? '' : await known(run);
+  // With the user's own password an account that already exists is worth one try
+  if (exists && (run.tries.signIn || (run.tries.fresh && !saved?.own))) return taken(run, saved);
+  const reason = saved && saved.state !== 'guess' ? '' : await known(run);
   if ((saved && !run.tries.signIn && (exists || !(saved.state === 'pending' && layerOf(submit)))) || reason) {
     const link = button(TO_SIGN_IN);
     if (link) return swap(link, scan, passwords => passwords === 1);
@@ -153,7 +164,7 @@ export async function signUp(run, scan) {
   if (layerOf(submit)) return handOver(run, submit, { onPress: () => call('account.sent').catch(() => {}) });
   const { gone, error } = await send(submit, scan);
   if (gone) return null;
-  if (EXISTS.test(error)) return taken(run, account);
+  if (EXISTS.test(error)) return account.own && button(TO_SIGN_IN) ? null : taken(run, account);
   // Some sites answer a new account with their sign-in page
   if (scan().filter(field => field.kind === 'password').length === 1 && !REFUSED.test(error)) return null;
   return { ask: `The site did not create the account${error ? `: "${error}"` : ''}. Please check the page.` };
