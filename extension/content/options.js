@@ -20,6 +20,9 @@ export function pick(options, ...wanted) {
     // "SQL (Programming Language)" is SQL, even next to "SQL Server"
     const named = list.filter(([option]) => bare(option.replace(/\s*\([^()]*\)\s*$/, '')) === text);
     if (named.length === 1) return named[0][0];
+    // and so is "Structured Query Language (SQL)", but "SQL MP" is not
+    const short = list.filter(([option]) => bare(/\(([^()]*)\)\s*$/.exec(option)?.[1]) === text);
+    if (short.length === 1) return short[0][0];
     const starts = list.filter(([, have]) => have.startsWith(text + ' '));
     if (starts.length === 1) return starts[0][0];
     const inside = list.filter(([, have]) => ` ${have} `.includes(` ${text} `));

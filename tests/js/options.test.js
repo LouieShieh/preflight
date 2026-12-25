@@ -84,6 +84,7 @@ test('degree, class year, state, country', () => {
   assert.equal(o.pickDegree(['High School', 'Undergraduate', "Master's", 'PhD'], degree), 'Undergraduate');
   assert.equal(o.pickDegree(['BA currently pursuing', 'BA received', 'BS currently pursuing', 'BS received', 'MS currently pursuing'], degree), 'BS currently pursuing');
   assert.equal(o.pickDegree(["Associate's Degree", "Bachelor's Degree", "Master's Degree"], degree), "Bachelor's Degree");
+  assert.equal(o.pick(['U-SQL', 'SQLCLR', 'SQL MP', 'Structured Query Language (SQL)', 'SQLite'], 'SQL'), 'Structured Query Language (SQL)');
   assert.equal(o.pickDegree(['Bachelors or Equivalent Experience', 'High School Diploma', "Diploma to a Bachelor's Degree", "Bachelor to Master's Degree", 'GED', 'Bachelors', 'Masters'], degree), 'Bachelors');
   assert.equal(o.pickCompleted(['High School Diploma or GED', 'Some College, No Degree', "Bachelor's Degree"], degree), 'Some College, No Degree');
   assert.equal(o.pickYear(['Undergrad, first-year', 'Undergrad, second-year', 'PhD, first-year'], 'Freshman'), 'Undergrad, first-year');
