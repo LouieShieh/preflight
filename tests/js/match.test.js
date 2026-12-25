@@ -52,7 +52,7 @@ const CHOICES = {
   'eeo.disability': ['Disability Status'],
   'history.worked_here': ['Have you ever worked for Acme before, as an employee or a contractor/consultant?', 'Are you a current or former Acme employee?'],
   'history.relatives': ['Do you have any relatives employed by Acme?'],
-  'history.knows': ['Do you know any current or former employee of Acme?', 'Do you know anyone that currently works for Acme? Note: The purpose of this question is to evaluate if there will be any conflicts of interest.'],
+  'history.knows': ['Do you know anyone at Acme?', 'Do you know any current or former employee of Acme?', 'Do you know anyone that currently works for Acme? Note: The purpose of this question is to evaluate if there will be any conflicts of interest.'],
   'history.referred': ['Were you referred to Acme by a current employee?'],
   'history.noncompete': ['Are you subject to any restrictive covenants (e.g., non-compete or non-solicitation agreements)?'],
   'availability.relocate': ['Are you willing to relocate to Austin, Texas for this job?'],

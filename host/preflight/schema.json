@@ -47,6 +47,7 @@
       { "key": "history.source", "label": "How did you hear about us? (first one the form offers)", "type": "list", "default": ["Company website", "Career site", "Job board", "Internet", "Other"] },
       { "key": "history.worked_here", "label": "Worked for the company before?", "type": "yesno", "help": "Companies in your experience list are always answered Yes." },
       { "key": "history.relatives", "label": "Related to or close with someone at the company?", "type": "yesno" },
+      { "key": "history.knows", "label": "Do you know anyone who works at the company?", "type": "yesno", "help": "Goes into every application. Change it on the form where you do know someone. Blank: you are asked each time." },
       { "key": "history.noncompete", "label": "Bound by a non-compete or similar agreement?", "type": "yesno" },
       { "key": "history.government", "label": "Current or former government employee?", "type": "yesno" },
       { "key": "history.convicted", "label": "Criminal conviction?", "type": "yesno" },

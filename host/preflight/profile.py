@@ -137,7 +137,7 @@ def check(profile):
 
 # Blank ones cost a click on many forms. In the order of how often 660 real application forms asked for them.
 OFTEN_ASKED = ("education[0].gpa", "auth.needs_sponsorship_now", "availability.salary", "history.noncompete", "history.relatives",
-               "history.sms", "auth.status", "availability.travel", "history.convicted", "history.government")
+               "history.knows", "history.sms", "auth.status", "availability.travel", "history.convicted", "history.government")
 
 
 def often_asked(profile):

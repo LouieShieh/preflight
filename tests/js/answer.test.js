@@ -171,6 +171,7 @@ test('a questionnaire about work authorization, contacts and messages', () => {
   // Nobody of the family works there, but that says nothing about friends
   assert.match(ask('Do you know anyone that currently works for Acme?', YN, { history: { relatives: false } }).ask, /someone at Acme/);
   assert.deepEqual(ask('Do you know anyone that currently works for Acme?', YN, { history: { relatives: true } }), { choice: 'Yes' });
+  assert.deepEqual(ask('Do you know anyone that currently works for Acme?', YN, { history: { relatives: false, knows: false } }), { choice: 'No' });
   const updates = 'How would you like to receive updates about your application? SMS only available in: Canada.', ways = ['Select One', 'Email only', 'Email & SMS'];
   assert.deepEqual(ask(updates, ways, { history: { sms: false } }), { choice: 'Email only' });
   assert.ok(ask(updates, ways, { history: { sms: undefined } }).ask);

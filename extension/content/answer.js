@@ -224,8 +224,8 @@ function byKey(key, field, context) {
     case 'history.worked_here': return yesNo(inList(profile.experience, job.company) || get(key), field);
     case 'history.convicted': case 'history.noncompete': case 'history.government': case 'history.relatives':
       return yesNo(get(key), field);
-    // Someone without relatives there may still know people
-    case 'history.knows': return get('history.relatives') === true ? yesNo(true, field) : { ask: `Only you know whether you know someone at ${job.company || 'this company'}.` };
+    // Someone without relatives there may still know people, so that alone does not settle it
+    case 'history.knows': return get('history.relatives') === true ? yesNo(true, field) : known(get(key)) ? yesNo(get(key), field) : { ask: `Only you know whether you know someone at ${job.company || 'this company'}.` };
     case 'history.applied_before': {
       const { same, company = [], complete } = context.before ?? {};
       if (same || company.length) return yesNo(true, field);
