@@ -13,7 +13,7 @@ const SOURCES = { 'Employee Referral': null, 'Job Board': ['Indeed', 'Monster', 
 const YN = ['Select One', 'Yes', 'No'];
 const E = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const go = path => { history.pushState({}, '', path); draw(); };
-let step = 1, blocks = { exp: 0, edu: 0 }, errors = [];
+let step = 1, blocks = { exp: store.draft?.exp ?? 0, edu: 0 }, errors = [];
 
 const field = (id, label, inner, required = true) => `<div data-automation-id="formField" data-automation-id2="formField-${id}"><label for="${id}">${label}${required ? '<abbr title="required">*</abbr>' : ''}</label>${inner}</div>`;
 const text = (id, label, required = true) => field(id, label, `<input type="text" id="${id}" data-automation-id="${id}" aria-required="${required}" value="${data[id] ?? ''}">`, required);

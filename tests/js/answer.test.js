@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { answer, countriesIn, mayAskClaude } from '../../extension/content/answer.js';
+import { answer, countriesIn, mayAskClaude, assign } from '../../extension/content/answer.js';
 
 const profile = {
   name: { first: 'Ada', last: 'Lovelace' }, contact: { email: 'ada@example.edu', phone: '240-555-0100' }, address: { city: 'College Park', state: 'Maryland', country: 'United States' },
@@ -72,6 +72,8 @@ test('repeated blocks use their own entry', () => {
   assert.deepEqual(inside('experience', 0, 'I currently work here', { kind: 'checkbox' }), { checked: true });
   assert.deepEqual(inside('experience', 0, 'End Date'), { skip: 'Still there' });
   assert.deepEqual(inside('experience', 1, 'From', { part: 'month' }), { value: '06' });
+  assert.deepEqual(answer({ label: 'Company', kind: 'text', section: { kind: 'experience', index: 0 } }, { profile, order: { experience: [1, 0] } }), { value: 'Punch Cards Inc.' });
+  assert.equal(answer({ label: 'Company', kind: 'text', section: { kind: 'experience', index: 2 } }, { profile, order: { experience: [1, 0, null] } })?.value, undefined);
   assert.deepEqual(inside('education', 0, 'To (Actual or Expected)', { part: 'year' }), { value: '2028' });
   assert.deepEqual(inside('education', 0, 'GPA', { required: true }), { ask: 'Your profile has no GPA yet.' });
 });
@@ -148,4 +150,13 @@ test('a voluntary answer you did give is never dropped quietly', () => {
   assert.deepEqual(ask(['Asian', 'White', 'Decline To Self Identify']), { choice: 'Asian' });
   assert.match(ask(['Welsh', 'Scottish', 'Prefer not to say']).ask, /not one of the choices/);
   assert.deepEqual(answer({ label: 'Please identify your race', kind: 'combobox', options: ['Asian', 'Prefer not to say'], required: false }, { profile, job: {} }), { choice: 'Prefer not to say' });
+});
+
+test('a block that names a company keeps the entry for it', () => {
+  const jobs = [{ company: 'Lab', title: 'Assistant' }, { company: 'Acme Capital', title: 'Fellow' }, { company: 'Acme Capital', title: 'Intern' }, { company: 'Fair', title: 'Developer' }];
+  assert.deepEqual(assign(jobs, [{}, {}, {}, {}]), [0, 1, 2, 3]);
+  assert.deepEqual(assign(jobs, [{ name: 'Acme Capital', title: 'Intern' }, { name: 'Fair' }, {}, {}]), [2, 3, 0, 1]);
+  assert.deepEqual(assign(jobs.slice(0, 2), [{ name: 'Bakery' }, { name: 'Acme Capital' }, { name: '' }]), [null, 1, 0]);
+  assert.deepEqual(assign(jobs.slice(0, 1), [{ name: 'Bakery' }]), [0]);
+  assert.deepEqual(assign([], [{}]), [null]);
 });

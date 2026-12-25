@@ -77,6 +77,10 @@ test('a Workday application, from the job page to the Submit button', { timeout:
 
 test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async () => {
   const page = await world.open(world.url('acme.wd5.myworkdayjobs.com', JOB));
+  // Only the second job is left in it
+  await page.waitFor(() => !!window.data && document.readyState === 'complete');
+  await page.evaluate(`(() => { const kept = JSON.parse(localStorage.wd); Object.assign(kept.draft, { company1: 'Punch Cards Inc.', title1: 'Intern', exp: 1 }); localStorage.wd = JSON.stringify(kept); window.data = null; location.reload(); })()`);
+  await page.waitFor(() => !!window.data && document.readyState === 'complete');
   await world.start(page);
   const run = await world.rest(page);
   assert.match(run.message, /^You already applied to this job/);
@@ -85,6 +89,9 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   await page.waitFor(() => !!document.getElementById('q1'), 30_000);
   assert.equal(await page.evaluate('window.uploads ?? 0'), 0, 'the résumé is there already');
   assert.deepEqual(await page.evaluate('window.data.skills'), ['Python (Programming Language)', 'TypeScript'], 'and so are the skills');
+  const data = await page.evaluate('window.data');
+  assert.deepEqual([data.title1, data.company1, data.now1 ?? false, data['from1-m'], data['from1-y'], data['till1-y']], ['Intern', 'Punch Cards Inc.', false, '6', '2025', '2025'], 'a job stays in its place');
+  assert.deepEqual([data.title2, data.company2, data.now2, data['from2-m'], data['from2-y'], data['till2-y']], ['Programmer', 'Analytical Engines', true, '10', '2026', undefined]);
   await world.send({ type: 'stop', tabId: page.tab });
 });
 

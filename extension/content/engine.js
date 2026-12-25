@@ -1,7 +1,7 @@
 // Works through an application: read the page, answer, fill, check, go on. Stops at Submit and wherever only the user can decide.
 
 import { complaints, signIn, signUp } from './account.js';
-import { answer, mayAskClaude } from './answer.js';
+import { answer, assign, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
@@ -233,6 +233,7 @@ export class Engine {
       // The résumé goes first: many sites read it and overwrite fields with what they found
       todo.sort((a, b) => (b.kind === 'file') - (a.kind === 'file'));
       yearFirst(todo);
+      this.order = Object.fromEntries(['experience', 'education'].map(kind => [kind, this.arrange(kind, onPage)]));
       await this.fillFields(todo, handled);
       await settled();
     }
@@ -254,6 +255,17 @@ export class Engine {
       }
       await settled();
     }
+  }
+
+  /** Which entry of the profile each block on the page is for. */
+  arrange(kind, fields) {
+    const blocks = [];
+    for (const field of fields.filter(field => field.section?.kind === kind)) {
+      const block = blocks[field.section.index] ??= {}, key = classify(field)?.split('.')[1];
+      if (['company', 'school'].includes(key)) block.name = current(field);
+      if (['title', 'degree'].includes(key)) block.title = current(field);
+    }
+    return assign(this.profile[kind] ?? [], Array.from(blocks, block => block ?? {}));
   }
 
   async addBlocks() {
@@ -292,7 +304,7 @@ export class Engine {
     }
   }
 
-  context() { return { profile: this.profile, job: this.job, today: today(), before: this.before, wholeAddress: this.wholeAddress }; }
+  context() { return { profile: this.profile, job: this.job, today: today(), before: this.before, wholeAddress: this.wholeAddress, order: this.order }; }
 
   /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
   async decide(field, saved) {

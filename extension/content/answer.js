@@ -115,6 +115,23 @@ function date(value, field) {
   return { value: formatDate(value, `${field.hint ?? ''} ${field.label}`) };
 }
 
+/**
+ * Which entry of the profile goes into which block of the page. A block that names one of the companies or schools keeps that
+ * entry, wherever it stands: the user may have deleted a block, or the page read them from a résumé in another order. The
+ * other entries fill the empty blocks in order, and blocks that name something else come last.
+ */
+export function assign(entries, blocks) {
+  const free = new Set(entries.keys()), order = blocks.map(() => null);
+  const same = (mine, theirs) => (mine && theirs ? overlap(mine, theirs) : 0);
+  const give = (block, entry) => { if (entry !== undefined) { order[block] = entry; free.delete(entry); } };
+  blocks.forEach((block, at) => {
+    const near = [...free].filter(entry => same(entries[entry].company ?? entries[entry].school, block.name) >= 0.6);
+    give(at, near.sort((a, b) => same(entries[b].title ?? entries[b].degree, block.title) - same(entries[a].title ?? entries[a].degree, block.title))[0]);
+  });
+  for (const named of [false, true]) blocks.forEach((block, at) => { if (order[at] === null && !!block.name === named) give(at, [...free][0]); });
+  return order;
+}
+
 /** Works on one entry of the education or experience list. */
 function entry(key, item, field) {
   const options = CHOICE.includes(field.kind) ? field.options : null;
@@ -154,7 +171,10 @@ function byKey(key, field, context) {
   const now = (profile.experience ?? []).find(item => !item.end) ?? profile.experience?.[0] ?? {};
   if (!key) return null;
 
-  if (field.section) return entry(key.split('.')[1], profile[field.section.kind]?.[field.section.index], field);
+  if (field.section) {
+    const { kind, index } = field.section, order = context.order?.[kind];
+    return entry(key.split('.')[1], profile[kind]?.[order ? order[index] : index], field);
+  }
   if (key.startsWith('consent.')) {
     const saved = { 'consent.sms': 'history.sms', 'consent.pool': 'history.talent_pool' }[key];
     return saved && field.kind !== 'checkbox' ? yesNo(get(saved), field) : { ask: 'Please read this and answer it yourself.' };
