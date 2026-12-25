@@ -144,6 +144,11 @@ test('one address field takes the whole address', () => {
   assert.equal(answer(field, { profile: home, wholeAddress: false }).value, '1 Main St');
 });
 
+test('a date in three boxes gets one part in each', () => {
+  const parts = ['month', 'day', 'year'].map(part => answer({ label: 'Date', kind: 'text', part, required: true, hint: '' }, { profile, job: {}, today: '2026-12-05' }));
+  assert.deepEqual(parts, [{ value: '12' }, { value: '05' }, { value: '2026' }]);
+});
+
 test('a box that stands alone is not answered with a word', () => {
   const box = required => answer({ label: 'White (Not Hispanic or Latino)', kind: 'checkbox', required }, { profile: { ...profile, eeo: { hispanic: 'No', race: 'Asian' } }, job: {} });
   assert.match(box(true).ask, /Tick this one yourself/);

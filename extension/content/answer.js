@@ -296,7 +296,7 @@ function byKey(key, field, context) {
       const mine = (profile.languages ?? []).map(name => pickers.pick(options, name)).filter(Boolean);
       return mine.length ? { choices: field.kind === 'checkboxes' ? mine : mine.slice(0, 1) } : null;
     }
-    case 'date.today': return context.today ? { value: formatDate(context.today, field.kind === 'date' ? 'yyyy-mm-dd' : field.hint ?? '') } : null;
+    case 'date.today': return context.today && field.part ? date(context.today, field) : context.today ? { value: formatDate(context.today, field.kind === 'date' ? 'yyyy-mm-dd' : field.hint ?? '') } : null;
     default: return null;
   }
 }
