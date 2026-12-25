@@ -49,6 +49,8 @@ export async function launch({ extension = false, hosts = [], env = {} } = {}) {
     manifest.content_scripts[0].matches.push(...hosts);
     await writeFile(file, JSON.stringify(manifest));
     ({ id: extensionId } = await send('Extensions.loadUnpacked', { path: copy }));
+    // It opens its settings once after the installation. Later that would push the page under test into the background, where Chrome slows it down
+    for (let tries = 0; tries < 60 && !(await send('Target.getTargets')).targetInfos.some(target => target.type === 'page' && target.url.startsWith(`chrome-extension://${extensionId}/`)); tries++) await new Promise(resolve => setTimeout(resolve, 50));
   }
 
   async function attach(targetId) {
