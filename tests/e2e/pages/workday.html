@@ -8,6 +8,7 @@ const root = document.getElementById('root'), base = '/en-US/External/job/Austin
 const store = JSON.parse(localStorage.wd ?? '{"users":{}}'), save = () => { localStorage.wd = JSON.stringify(store); };
 const data = window.data = {}; window.submitted = 0; window.bee = '';
 const STEPS = ['Create Account/Sign In', 'My Information', 'My Experience', 'Application Questions', 'Voluntary Disclosures', 'Self Identify', 'Review'];
+const SOURCES = { 'Employee Referral': null, 'Job Board': ['Indeed', 'Monster', 'Other Job Board'], Print: ['Newspaper'] };   // groups with lists of their own
 const YN = ['Select One', 'Yes', 'No'];
 const E = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const go = path => { history.pushState({}, '', path); draw(); };
@@ -27,13 +28,15 @@ const education = n => `<div role="group" aria-labelledby="ed${n}"><h4 id="ed${n
 const section = (key, title, make) => `<div role="group" aria-labelledby="${key}-h"><h3 id="${key}-h">${title}</h3>${Array.from({ length: blocks[key] }, (_, i) => make(i + 1)).join('')}<button type="button" data-automation-id="add-button" data-add="${key}">${blocks[key] ? 'Add Another' : 'Add'}</button></div>`;
 
 const PAGES = {
-  1: () => store.mode === 'in'
+  1: () => !store.mode
+    ? `<h2>Sign In</h2><div data-automation-id="signInContent"><button type="button" data-automation-id="GoogleSignInButton">Sign in with Google</button><button type="button" data-automation-id="LinkedInSignInButton">Sign in with LinkedIn</button><button type="button" data-automation-id="SignInWithEmailButton">Sign in with email</button></div>`
+    : store.mode === 'in'
     ? `<h2>Sign In</h2><form>${text('email', 'Email Address')}${field('password', 'Password', '<input type="password" id="password" data-automation-id="password">')}${filter('signInSubmitButton', 'Sign In')}<button type="button" data-automation-id="createAccountLink">Create Account</button></form>`
     : `<h2>Create Account</h2><p>Password Requirements: a number, an uppercase letter, a special character</p><form>${text('email', 'Email Address')}${field('password', 'Password', '<input type="password" id="password" data-automation-id="password">')}${field('verifyPassword', 'Verify New Password', '<input type="password" id="verifyPassword" data-automation-id="verifyPassword">')}<div class="bee"><label for="bee">Enter website. This input is for robots only, do not enter if you're human.</label><input id="bee" name="website" data-automation-id="beecatcher"></div>${filter('createAccountSubmitButton', 'Create Account')}<p>Already have an account? <button type="button" data-automation-id="signInLink">Sign In</button></p></form>`,
-  2: () => prompt('source', 'How Did You Hear About Us?', ['Company Website', 'Employee Referral', 'Job Board']) + radio('before', 'Have you previously worked for Acme Robotics?') + list('country', 'Country', ['United States of America', 'Canada', 'United Kingdom'])
+  2: () => prompt('source', 'How Did You Hear About Us?', Object.keys(SOURCES)) + radio('before', 'Have you previously worked for Acme Robotics?') + list('country', 'Country', ['United States of America', 'Canada', 'United Kingdom'])
     + `<h3>Legal Name</h3>` + text('first', 'First Name') + text('last', 'Last Name') + tick('hasPreferred', 'I have a preferred name', false) + `<h3>Address</h3>` + text('line1', 'Address Line 1') + text('city', 'City') + list('state', 'State', ['Select One', 'Maine', 'Maryland', 'Texas']) + text('zip', 'Postal Code')
-    + `<h3>Phone</h3>` + list('phoneType', 'Phone Device Type', ['Select One', 'Home', 'Mobile']) + prompt('phoneCode', 'Country Phone Code', ['Canada (+1)', 'United States of America (+1)']) + text('phone', 'Phone Number') + text('ext', 'Phone Extension', false),
-  3: () => section('exp', 'Work Experience', experience) + section('edu', 'Education', education) + `<div role="group" aria-labelledby="sk"><h3 id="sk">Skills</h3>${prompt('skills', 'Type to Add Skills', ['Python', 'TypeScript', 'Welding'], false)}</div>`
+    + `<h3>Phone</h3>` + list('phoneType', 'Phone Device Type', ['Select One', 'Home', 'Home Cellular']) + prompt('phoneCode', 'Country Phone Code', ['Canada (+1)', 'United States of America (+1)']) + text('phone', 'Phone Number') + text('ext', 'Phone Extension', false),
+  3: () => section('exp', 'Work Experience', experience) + section('edu', 'Education', education) + `<div role="group" aria-labelledby="sk"><h3 id="sk">Skills</h3>${prompt('skills', 'Type to Add Skills', ['Python (Programming Language)', 'Python Django', 'TypeScript', 'Welding'], false)}</div>`
     + `<div role="group" aria-labelledby="cv"><h3 id="cv">Resume/CV</h3><div data-automation-id="formField"><p>Upload a file (5MB max)</p><div data-automation-id="file-upload-drop-zone"><button type="button" data-automation-id="select-files">Select files</button><input type="file" data-automation-id="file-upload-input-ref" style="display:none" multiple></div><div id="files">${data.files ?? ''}</div></div></div>`,
   4: () => list('q1', 'Are you legally authorized to work in the United States?', YN) + list('q2', 'Will you now or in the future require sponsorship for employment visa status?', YN) + field('q3', 'What draws you to robotics?', `<textarea id="q3" aria-required="true" maxlength="500">${data.q3 ?? ''}</textarea>`) + list('q4', 'When do you expect to graduate?', ['Select One', 'December 2027', 'May 2028', 'December 2028', 'May 2029']),
   5: () => list('gender', 'Gender', ['Select One', 'Female', 'Male', 'I do not wish to answer']) + list('race', 'Race/Ethnicity', ['Select One', 'Asian', 'White', 'I do not wish to answer']) + list('veteran', 'Veteran Status', ['Select One', 'I am a veteran', 'I am not a veteran', 'I do not wish to self-identify']) + tick('terms', 'Yes, I have read and consent to the terms and conditions'),
@@ -44,11 +47,11 @@ const NEED = { 2: ['source', 'before', 'country', 'first', 'last', 'line1', 'cit
 
 function draw() {
   if (!location.pathname.includes('/apply')) {
-    root.innerHTML = `<h2 data-automation-id="jobPostingHeader">Software Engineer Intern</h2><p>Acme Robotics builds arms that sort parcels.</p><a href="${base}/apply" role="button" data-automation-id="adventureButton">Apply</a>`;
+    root.innerHTML = `<h2 data-automation-id="jobPostingHeader">Software Engineer Intern</h2><p>Acme Robotics builds arms that sort parcels.</p><a href="${base}/apply" role="button" data-automation-id="${store.current ? 'continueButton">Continue Application' : 'adventureButton">Apply'}</a>`;
     root.querySelector('a').onclick = event => { event.preventDefault(); go(`${base}/apply`); };
   } else if (!location.pathname.endsWith('applyManually')) {
     root.innerHTML = `<div class="modal"><h2>Start Your Application</h2><a role="button" href="#" data-automation-id="autofillWithResume">Autofill with Resume</a> <a role="button" href="#" data-automation-id="applyManually">Apply Manually</a> <a role="button" href="#" data-automation-id="useMyLastApplication">Use My Last Application</a></div>`;
-    root.querySelector('[data-automation-id=applyManually]').onclick = event => { event.preventDefault(); step = store.current ? 2 : 1; go(`${base}/apply/applyManually`); };
+    root.querySelector('[data-automation-id=applyManually]').href = `${base}/apply/applyManually`;   // loads a new page
   } else {
     root.innerHTML = `<ol data-automation-id="progressBar">${STEPS.map((name, i) => `<li data-automation-id="${i + 1 === step ? 'progressBarActiveStep' : i + 1 < step ? 'progressBarCompletedStep' : 'progressBarInactiveStep'}"><label>${i + 1 === step ? 'current ' : ''}step ${i + 1} of ${STEPS.length}</label><label>${name}</label></li>`).join('')}</ol>
       ${errors.length ? `<div data-automation-id="errorBanner" class="err" role="alert">Errors Found: ${errors.join(', ')}</div>` : ''}<div>${PAGES[step]()}</div>${step > 1 ? `<div data-automation-id="pageFooter"><button type="button">Back</button><button type="button" data-automation-id="pageFooterNextButton">${step === 7 ? 'Submit' : 'Save and Continue'}</button></div>` : ''}`;
@@ -70,15 +73,19 @@ document.addEventListener('click', event => {
   if (id === 'searchBox') return void later(() => show(b, ['By Category', 'All'].slice(0, 0).concat(b.id === 'source' || b.id === 'phoneCode' ? b.dataset.options.split('|') : []), v => pickPrompt(b, v)));
   if (id === 'click_filter') return account(b.dataset.for);
   if (b?.dataset?.add) { blocks[b.dataset.add]++; return void later(draw); }
+  if (/^(Google|LinkedIn)SignInButton$/.test(id)) window.strayed = id;
+  if (id === 'SignInWithEmailButton') { store.mode = 'up'; return void later(draw); }
   if (id === 'createAccountLink') { store.mode = 'up'; return void later(draw); }
   if (id === 'signInLink') { store.mode = 'in'; return void later(draw); }
   if (id === 'pageFooterNextButton') return void later(next);
   if (b?.textContent === 'Back') { step--; return void later(draw); }
 }, true);
-function pickPrompt(input, value) { data[input.id] = input.id === 'skills' ? [...(data.skills ?? []), value] : [value]; input.value = ''; input.parentElement.querySelector('ul').innerHTML = data[input.id].map(v => `<li><div data-automation-id="selectedItem">${v}</div></li>`).join(''); }
+function pickPrompt(input, value) {
+  if (input.id === 'source' && SOURCES[value]) return void later(() => show(input, SOURCES[value], inner => pickPrompt(input, inner)));
+  data[input.id] = input.id === 'skills' ? [...(data.skills ?? []), value] : [value]; input.value = ''; input.parentElement.querySelector('ul').innerHTML = data[input.id].map(v => `<li><div data-automation-id="selectedItem">${v}</div></li>`).join(''); }
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') return shut();
-  if (event.key !== 'Enter' || event.target.dataset.automationId !== 'searchBox') return;
+  if (event.keyCode !== 13 || event.target.dataset.automationId !== 'searchBox') return;
   const b = event.target; later(() => { const hits = b.dataset.options.split('|').filter(o => o.toLowerCase().includes(b.value.toLowerCase())); show(b, hits.length ? hits : ['No Items.'], v => pickPrompt(b, v)); });
 });
 document.addEventListener('change', event => {
@@ -86,6 +93,9 @@ document.addEventListener('change', event => {
   if (t.type === 'file') { data.files = [...t.files].map(f => `<div data-automation-id="file-upload-successful">${f.name}</div>`).join(''); data.fileSize = t.files[0]?.size; document.getElementById('files').innerHTML = data.files; t.value = ''; return; }
   if (t.dataset.automationId === 'beecatcher') window.bee = t.value;
   data[t.type === 'radio' ? t.name : t.id] = t.type === 'checkbox' ? t.checked : t.value;
+  // A new year draws the date again, and a month that was there before it is gone
+  const date = /^(.+)-y$/.exec(t.id), part = date && document.getElementById(`${date[1]}-m`);
+  if (part) { delete data[part.id]; const fresh = part.cloneNode(); fresh.setAttribute('value', ''); fresh.value = ''; part.replaceWith(fresh); }
   const now = /^now(\d+)$/.exec(t.id); if (now) document.getElementById(`to${now[1]}`).innerHTML = t.checked ? '' : month(`till${now[1]}`, 'To');
 });
 function account(what) {
@@ -104,5 +114,10 @@ function next() {
   if (!errors.length) step++;
   draw(); scrollTo(0, 0);
 }
-addEventListener('popstate', draw); draw();
+addEventListener('popstate', draw);
+if (location.pathname.endsWith('applyManually')) {   // the steps come first, the form a second later
+  step = store.current ? 2 : 1;
+  const page = PAGES[step]; PAGES[step] = () => ''; draw(); PAGES[step] = page;
+  document.querySelector('[data-automation-id=pageFooter]')?.remove(); setTimeout(draw, 900);
+} else draw();
 </script></body></html>

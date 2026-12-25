@@ -8,7 +8,7 @@ import { Refused, buttonText, press, pressNext, touched, watch } from './guard.j
 import { readJob } from './job.js';
 import { classify, forbidsAi } from './match.js';
 import { decline, pick, pickSimilar, real } from './options.js';
-import { adders, applyButton, botCheck, nextButton, pageErrors, pageKind, pageText, progress } from './steps.js';
+import { adders, applyButton, botCheck, emailSignIn, nextButton, pageErrors, pageKind, pageText, progress } from './steps.js';
 import { current, scan } from './scan.js';
 import { plain } from './text.js';
 import { fill, like, readOptions } from './widgets.js';
@@ -20,6 +20,17 @@ const PRIVATE = /\bssn\b|social security|birth|passport|licen[cs]e|bank|routing 
 const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
 
 const ours = new WeakMap();   // field -> what an earlier run on this page put there
+
+/** Workday empties the month as long as the year is missing, so a date starts with its year. */
+function yearFirst(fields) {
+  const part = field => /dateSection(Month|Day|Year)/.exec(field.element.getAttribute('data-automation-id') ?? '')?.[1];
+  for (let start = 0; start < fields.length; start++) {
+    let end = start;
+    while (/^(Month|Day)$/.test(part(fields[end] ?? fields[start]) ?? '') && end < fields.length) end++;
+    if (end > start && end < fields.length && part(fields[end]) === 'Year') fields.splice(start, 0, ...fields.splice(end, 1));
+    start = Math.max(start, end);
+  }
+}
 
 export class Engine {
   /**
@@ -127,14 +138,26 @@ export class Engine {
     if (this.phase === 'submitting') { this.phase = 'ready'; }   // the site sent us back to the form
     if (kind === 'blocked') return this.say('needs_you', 'This site wants to check that you are human. Do that, and Preflight goes on after it.');
     if (kind === 'verify') return this.say('needs_you', 'The site sent you an email or a code. Confirm it, and Preflight goes on after that.');
+    if (kind === 'choice') {
+      const before = this.signature(fields);
+      this.say('working', 'Signing in');
+      pressNext(emailSignIn());
+      this.nudge = !!await until(() => this.signature(scan()) !== before, 8000, 150);
+      if (!this.nudge) this.say('needs_you', 'Choose how to sign in, and Preflight goes on after that.');
+      return;
+    }
     if (kind === 'signin' || kind === 'signup') {
       this.say('working', kind === 'signin' ? 'Signing in' : 'Creating an account');
       const result = await (kind === 'signin' ? signIn : signUp)(this, scan);
       if (result) this.say('needs_you', result.ask); else this.nudge = true;
       return;
     }
+    // Some sites draw their frame first and the form a second later
+    if (kind === 'other' && await until(() => pageKind(scan()) !== 'other', 5000, 150)) { this.nudge = true; return; }
+    const before = this.signature(fields);
     this.job = await readJob(this.job);
     if (['job', 'form'].includes(kind) && await this.lookFirst()) return;
+    if (this.signature(scan()) !== before && (this.moved = (this.moved ?? 0) + 1) < 10) { this.nudge = true; return; }   // the page went on in the meantime
     if (kind === 'job') return this.openForm();
     if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
     if (this.tries.signIn || this.tries.signUp) { await this.call('account.confirm').catch(() => {}); this.tries = { again: this.tries.again }; this.report({ tries: this.tries }); }
@@ -196,11 +219,28 @@ export class Engine {
       if (!todo.length) break;
       // The résumé goes first: many sites read it and overwrite fields with what they found
       todo.sort((a, b) => (b.kind === 'file') - (a.kind === 'file'));
+      yearFirst(todo);
       await this.fillFields(todo, handled);
       await settled();
     }
+    await this.refill();
     for (const field of scan()) this.check(field);
     this.report({ items: [...this.items.values()] });
+  }
+
+  /** Some pages empty a field when a later one changes. Put the same answers in again, twice at most. */
+  async refill() {
+    for (let round = 0; round < 2 && !this.stopped; round++) {
+      const lost = scan().filter(field => { const item = this.items.get(this.id(field)); return item?.status === 'filled' && item.value && !['file', 'checkbox'].includes(field.kind) && !current(field) && !this.isTouched(field); });
+      if (!lost.length) return;
+      for (const field of lost) {
+        const { value, source, problems, note } = this.items.get(this.id(field));
+        if (field.kind === 'combobox') await this.loadOptions(field);
+        const result = this.fromText(field, value);
+        if (result) await this.apply(field, { result, source, problems, note });
+      }
+      await settled();
+    }
   }
 
   async addBlocks() {
@@ -293,6 +333,8 @@ export class Engine {
 
   /** Carry out a decision and write down how it went. */
   async apply(field, { result, source, note, ...more }) {
+    // The page may have drawn this field anew since it was read
+    if (!field.element.isConnected) field = { ...field, ...this.find(this.id(field)), options: field.options, searchable: field.searchable };
     if (result.ask) return this.note(field, 'ask', { note: result.ask, value: current(field) });
     if (result.skip) return this.note(field, current(field) ? 'kept' : 'skipped', { note: result.skip, value: current(field) });
     const shown = result.file ?? result.choice ?? result.choices?.join(', ') ?? result.value ?? (result.checked ? 'checked' : 'not ticked');
@@ -304,7 +346,7 @@ export class Engine {
       else if (field.kind === 'combobox' && result.choices) await fill(field, { choices: result.choices });
       else if (field.kind === 'combobox') {
         const wanted = result.choice ?? result.value;
-        await fill(field, { choose: result.choose ?? like(wanted), search: [...new Set([result.search, wanted, String(wanted).split(/[,(]/)[0].trim()].filter(Boolean))] });
+        await fill(field, { choose: result.choose ?? like(wanted), search: [...new Set([result.search, wanted].flat().concat(String(wanted).split(/[,(]/)[0].trim()).filter(Boolean))] });
       } else if (result.choice || result.choices) await fill(field, field.options || field.kind !== 'text' ? { choices: result.choices ?? [result.choice] } : { text: shown });
       else await fill(field, { text: result.value });
       ours.set(field.element, current(field));

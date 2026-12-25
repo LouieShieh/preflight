@@ -21,7 +21,8 @@ const fire = (element, type, Kind = Event, extra = {}) => element.dispatchEvent(
 /** Enter could submit the form, so it is only sent to Workday's search boxes, which search on nothing else. */
 function key(element, name) {
   if (name === 'Enter' && element.getAttribute('data-automation-id') !== 'searchBox') return;
-  for (const type of ['keydown', 'keyup']) fire(element, type, KeyboardEvent, { key: name, code: name });
+  const keyCode = { Enter: 13, Escape: 27, ArrowDown: 40 }[name];   // Workday's search looks only at this old number
+  for (const type of ['keydown', 'keyup']) fire(element, type, KeyboardEvent, { key: name, code: name, keyCode, which: keyCode });
 }
 
 function type(element, text) {
@@ -124,7 +125,7 @@ function fillMultiple(field, choices) {
 // --- Custom dropdowns ------------------------------------------------------------------------------------------------------------------------
 
 const OPTION = '[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"], .select__option, .dropdown-location, .pac-item, li[class*="option" i], div[class*="option" i]';
-const BUSY = /^(loading|searching|no (options|results|matches|location)|type to search|start typing)\b/i;
+const BUSY = /^(loading|searching|no (options|results|matches|items|location)|type to search|start typing)\b/i;
 
 /** The options on show for a dropdown. They are often attached to the end of the page, far from the control. */
 function shown(field, before) {
@@ -147,6 +148,10 @@ async function open(field) {
   press(openTarget(field));
   if (field.searchable) return { before, options: list() ?? [] };   // known to answer only to typing, so don't wait
   let options = await until(list, 700);
+  if (!options && openTarget(field) !== field.element && field.element.nodeName === 'INPUT') {   // some lists open only for a click on the input itself
+    press(field.element);
+    options = await until(list, 500);
+  }
   if (!options && field.element.nodeName === 'INPUT' && field.element.getAttribute('data-automation-id') !== 'searchBox') {
     key(field.element, 'ArrowDown');
     options = await until(list, 500);
@@ -212,13 +217,21 @@ async function fillCombobox(field, { choose, search = [] }) {
     await close(field);
     throw new FillError(seen ? `None of the options fits (${seen}…).` : 'The list stayed empty.');
   }
-  const option = options[texts(options).indexOf(choice)];
-  const inner = option.querySelector('[data-automation-id="promptOption"], input[type="radio"], input[type="checkbox"]');
-  press(inner && visible(inner) ? inner : option);
-  const took = await until(() => {
-    const now = plain(current(field));
-    return now && (now === plain(choice) || now.includes(plain(choice)) || plain(choice).includes(now) || !now.length);
-  }, 1200);
+  let took = false;
+  for (let level = 0; choice && level < 3; level++) {
+    const old = texts(options).join('\n'), option = options[texts(options).indexOf(choice)];
+    const inner = option.querySelector('[data-automation-id="promptOption"], input[type="radio"], input[type="checkbox"]');
+    press(inner && visible(inner) ? inner : option);
+    const kept = () => { const now = plain(current(field)); return !!now && (now.includes(plain(choice)) || plain(choice).includes(now)); };
+    const deeper = () => { const now = shown(field, before); return now.length > 0 && texts(now).join('\n') !== old; };
+    await until(() => kept() || deeper(), 1200);
+    took = kept();
+    if (took || !deeper()) break;
+    // "Job Board" was a group with a list of its own
+    options = await results(field, before, old);
+    const inside = texts(options);
+    choice = choose(inside) ?? inside.find(text => /^other\b/i.test(text)) ?? (inside.length === 1 ? inside[0] : null);
+  }
   await close(field);
   if (!took && !(field.element.isConnected && plain(current(field)))) throw new FillError('The page did not keep the choice.');
 }

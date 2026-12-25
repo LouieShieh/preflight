@@ -209,7 +209,8 @@ function byKey(key, field, context) {
     case 'history.referred': return { ask: 'Did someone refer you?' };
     case 'history.references': return field.required ? { ask: 'Preflight has no references of yours.' } : { skip: 'No references in your profile' };
     case 'history.referrer': return field.required ? { ask: 'Did someone refer you?' } : { skip: 'Only if someone referred you' };
-    case 'history.source': return options ? choose(pickers.pickSource(options, get(key) ?? [], job.company)) ?? { ask: 'None of the choices is in your list of sources.' } : text(get(key)?.[0]);
+    case 'history.source': return options ? choose(pickers.pickSource(options, get(key) ?? [], job.company)) ?? { ask: 'None of the choices is in your list of sources.' }
+      : field.kind === 'combobox' && get(key)?.length ? { value: get(key)[0], choose: list => pickers.pickSource(list, get(key), job.company), search: get(key) } : text(get(key)?.[0]);
 
     case 'availability.relocate': case 'availability.onsite': {
       const move = options && get('availability.relocate') === true ? pickers.pickMove(options) : null;
@@ -230,7 +231,7 @@ function byKey(key, field, context) {
     case 'name.preferred_last': return text(get('name.last'));
     case 'name.full': return text([get('name.first'), get('name.middle'), get('name.last')].filter(Boolean).join(' '));
     case 'name.suffix': case 'contact.phone_extension': case 'links.other': case 'education.second_major': return { skip: 'Not in your profile' };
-    case 'contact.phone_type': return options ? choose(pickers.pick(options, get(key), 'Mobile', 'Cell', 'Cell phone')) : text(get(key));
+    case 'contact.phone_type': return options ? choose(pickers.pick(options, get(key), 'Mobile', 'Cell', 'Cell phone', 'Home Cellular', 'Personal Cell', 'Personal Mobile', 'Cellular')) : text(get(key));
     case 'contact.phone_country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
     case 'links.all': return text(['linkedin', 'github', 'website'].map(name => get(`links.${name}`)).filter(Boolean).join('\n'));
     case 'links.linkedin': case 'links.github': return text(get(key)) ?? (field.required ? { ask: 'Missing from your profile.' } : { skip: 'Not in your profile' });

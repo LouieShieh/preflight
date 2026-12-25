@@ -54,7 +54,7 @@ export function nextButton(host = location.hostname) {
 
 /** On a job page without a form: the button that opens it. "Apply Manually" wins over importing from somewhere, no account over an account. */
 export function applyButton() {
-  const manual = byId('applyManually');
+  const manual = byId('applyManually') ?? byId('continueButton');   // the second one opens a draft from an earlier visit
   if (manual) return manual;
   const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job| without an account| as (a )?guest)?$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
   return buttons.find(button => /manually|without an account|guest/i.test(buttonText(button))) ?? buttons[0] ?? null;
@@ -64,7 +64,12 @@ export function botCheck() {
   return all(CHALLENGE).some(visible);
 }
 
-/** What kind of page is this? job, signin, signup, verify, blocked, form, review, done or other. */
+/** Next to "Sign in with Google": the button that leads to a form for e-mail and password. */
+export function emailSignIn() {
+  return byId('SignInWithEmailButton') ?? clickable().find(button => /^(sign in|log ?in|continue|sign up) with (your )?e-?mail( address)?$/.test(plain(buttonText(button)))) ?? null;
+}
+
+/** What kind of page is this? job, signin, signup, choice, verify, blocked, form, review, done or other. */
 export function pageKind(fields) {
   const text = pageText();
   const passwords = fields.filter(field => field.kind === 'password').length;
@@ -72,6 +77,7 @@ export function pageKind(fields) {
     const create = clickable().some(button => /^(create( an| my)? account|sign up|register|create( your)? (login|profile))$/.test(plain(buttonText(button))) && button.nodeName !== 'A');
     return passwords > 1 || (create && !clickable().some(button => button.nodeName !== 'A' && /^(sign|log) ?in$/.test(plain(buttonText(button))))) ? 'signup' : 'signin';
   }
+  if (!fields.length && emailSignIn()) return 'choice';
   if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
   if (fields.length <= 6 && VERIFY.test(text) && (fields.length || !applyButton()) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
   if (fields.length <= 1 && DONE.test(text) && !applyButton()) return 'done';
