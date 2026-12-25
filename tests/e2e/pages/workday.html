@@ -21,7 +21,7 @@ const prompt = (id, label, options, required = true) => field(id, label, `<div d
 const month = (id, label) => `<div data-automation-id="formField"><fieldset><legend>${label}<abbr title="required">*</abbr></legend><div role="group"><input data-automation-id="dateSectionMonth-input" id="${id}-m" aria-label="Month" role="spinbutton" size="2" value="${data[id + '-m'] ?? ''}">/<input data-automation-id="dateSectionYear-input" id="${id}-y" aria-label="Year" role="spinbutton" size="4" value="${data[id + '-y'] ?? ''}"></div></fieldset></div>`;
 const radio = (id, label) => `<div data-automation-id="formField"><fieldset><legend>${label}<abbr title="required">*</abbr></legend>${['Yes', 'No'].map((v, i) => `<div><input type="radio" id="${id}${i}" name="${id}" value="${v}" ${data[id] === v ? 'checked' : ''}><label for="${id}${i}" style="display:inline">${v}</label></div>`).join('')}</fieldset></div>`;
 const tick = (id, label, required = true) => `<div data-automation-id="formField"><input type="checkbox" id="${id}" aria-required="${required}" ${data[id] ? 'checked' : ''}><label for="${id}" style="display:inline">${label}</label></div>`;
-const filter = (id, label) => `<div class="cover"><button type="submit" tabindex="-2" aria-hidden="true" data-automation-id="${id}">${label}</button><div role="button" tabindex="0" aria-label="${label}" data-automation-id="click_filter" data-for="${id}"></div></div>`;
+const filter = (id, label, name = label) => `<div class="cover"><button type="submit" tabindex="-2" aria-hidden="true" data-automation-id="${id}">${label}</button><div role="button" tabindex="0" aria-label="${name}" data-automation-id="click_filter"></div></div>`;
 
 const experience = n => `<div role="group" aria-labelledby="we${n}"><h4 id="we${n}">Work Experience ${n}</h4>${text(`title${n}`, 'Job Title')}${text(`company${n}`, 'Company')}${text(`place${n}`, 'Location', false)}${tick(`now${n}`, 'I currently work here', false)}${month(`from${n}`, 'From')}<span id="to${n}">${data[`now${n}`] ? '' : month(`till${n}`, 'To')}</span>${field(`desc${n}`, 'Role Description', `<textarea id="desc${n}">${data[`desc${n}`] ?? ''}</textarea>`, false)}</div>`;
 const education = n => `<div role="group" aria-labelledby="ed${n}"><h4 id="ed${n}">Education ${n}</h4>${prompt(`school${n}`, 'School or University', ['State College', 'State University', 'Technical University'])}${list(`degree${n}`, 'Degree', ['Select One', 'High School', 'Bachelors', 'Masters', 'Doctorate'])}${prompt(`field${n}`, 'Field of Study', ['Biology', 'Mathematics', 'Music'], false)}${text(`gpa${n}`, 'Overall Result (GPA)', false)}</div>`;
@@ -31,7 +31,7 @@ const PAGES = {
   1: () => !store.mode
     ? `<h2>Sign In</h2><div data-automation-id="signInContent"><button type="button" data-automation-id="GoogleSignInButton">Sign in with Google</button><button type="button" data-automation-id="LinkedInSignInButton">Sign in with LinkedIn</button><button type="button" data-automation-id="SignInWithEmailButton">Sign in with email</button></div>`
     : store.mode === 'in'
-    ? `<h2>Sign In</h2><form>${text('email', 'Email Address')}${field('password', 'Password', '<input type="password" id="password" data-automation-id="password">')}${filter('signInSubmitButton', 'Sign In')}<button type="button" data-automation-id="createAccountLink">Create Account</button></form>`
+    ? `<h2>Sign In</h2><form>${text('email', 'Email Address')}${field('password', 'Password', '<input type="password" id="password" data-automation-id="password">')}${filter('signInSubmitButton', 'Sign In', 'Submit')}<button type="button" data-automation-id="createAccountLink">Create Account</button></form>`
     : `<h2>Create Account</h2><p>Password Requirements: a number, an uppercase letter, a special character</p><form>${text('email', 'Email Address')}${field('password', 'Password', '<input type="password" id="password" data-automation-id="password">')}${field('verifyPassword', 'Verify New Password', '<input type="password" id="verifyPassword" data-automation-id="verifyPassword">')}<div class="bee"><label for="bee">Enter website. This input is for robots only, do not enter if you're human.</label><input id="bee" name="website" data-automation-id="beecatcher"></div>${filter('createAccountSubmitButton', 'Create Account')}<p>Already have an account? <button type="button" data-automation-id="signInLink">Sign In</button></p></form>`,
   2: () => prompt('source', 'How Did You Hear About Us?', Object.keys(SOURCES)) + radio('before', 'Have you previously worked for Acme Robotics?') + list('country', 'Country', ['United States of America', 'Canada', 'United Kingdom'])
     + `<h3>Legal Name</h3>` + text('first', 'First Name') + text('last', 'Last Name') + tick('hasPreferred', 'I have a preferred name', false) + `<h3>Address</h3>` + text('line1', 'Address Line 1') + text('city', 'City') + list('state', 'State', ['Select One', 'Maine', 'Maryland', 'Texas']) + text('zip', 'Postal Code')
@@ -71,7 +71,7 @@ document.addEventListener('click', event => {
   const t = event.target, b = t.closest('button, [role=button], input'), id = b?.dataset?.automationId;
   if (b?.getAttribute('aria-haspopup') === 'listbox') return void later(() => show(b, b.dataset.options.split('|'), v => { if (v === 'Select One') delete data[b.id]; else data[b.id] = v; b.textContent = v; b.value = v; }));
   if (id === 'searchBox') return void later(() => show(b, ['By Category', 'All'].slice(0, 0).concat(b.id === 'source' || b.id === 'phoneCode' ? b.dataset.options.split('|') : []), v => pickPrompt(b, v)));
-  if (id === 'click_filter') { if (event.isTrusted) account(b.dataset.for); else window.ignored = (window.ignored ?? 0) + 1; return; }   // no error, nothing sent
+  if (id === 'click_filter') { person = event.isTrusted; b.previousElementSibling.click(); person = false; return; }
   if (id === 'utilityButtonSignIn') { window.header = (window.header ?? 0) + 1; return; }
   if (b?.dataset?.add) { blocks[b.dataset.add]++; return void later(draw); }
   if (/^(Google|LinkedIn)SignInButton$/.test(id)) window.strayed = id;
@@ -84,6 +84,8 @@ document.addEventListener('click', event => {
 function pickPrompt(input, value) {
   if (input.id === 'source' && SOURCES[value]) return void later(() => show(input, SOURCES[value], inner => pickPrompt(input, inner)));
   data[input.id] = input.id === 'skills' ? [...(data.skills ?? []), value] : [value]; input.value = ''; input.parentElement.querySelector('ul').innerHTML = data[input.id].map(v => `<li><div data-automation-id="selectedItem">${v}</div></li>`).join(''); }
+let person = false;   // only a click by a person sends the form; for any other there is no error either
+document.addEventListener('submit', event => { event.preventDefault(); if (person) account(event.submitter.dataset.automationId); else window.ignored = (window.ignored ?? 0) + 1; });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') return shut();
   if (event.keyCode !== 13 || event.target.dataset.automationId !== 'searchBox') return;
@@ -102,9 +104,9 @@ document.addEventListener('change', event => {
 function account(what) {
   const [email, password, again] = ['email', 'password', 'verifyPassword'].map(id => document.getElementById(id)?.value);
   errors = [];
-  if (what === 'signInSubmitButton') { if (store.users[email] !== password) errors = ['The email address or password you entered is incorrect']; else { store.current = email; step = 2; } }
+  if (what === 'signInSubmitButton') { if (store.mail) errors = ['Please verify your account. We sent you an email.']; else if (store.users[email] !== password) errors = ['The email address or password you entered is incorrect']; else { store.current = email; step = 2; } }
   else if (store.users[email]) errors = ['An account with this email already exists']; else if (!/\d/.test(password) || !/[A-Z]/.test(password) || !/[^\w]/.test(password) || password !== again) errors = ['Password does not meet the requirements'];
-  else { store.users[email] = password; store.current = email; step = 2; }
+  else { store.users[email] = password; if (store.mail) store.mode = 'in'; else { store.current = email; step = 2; } }
   for (const key of ['email', 'password', 'verifyPassword']) delete data[key];
   save(); later(draw);
 }

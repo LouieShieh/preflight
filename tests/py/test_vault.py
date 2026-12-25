@@ -34,7 +34,10 @@ class AccountsTest(unittest.TestCase):
     def test_create_once_then_reuse(self):
         first = self.accounts.create("acme.wd1.myworkdayjobs.com", "ada@example.com")
         self.assertEqual(first["state"], "pending")
+        self.accounts.sent("acme.wd1.myworkdayjobs.com")
+        self.assertEqual(self.accounts.find("acme.wd1.myworkdayjobs.com")["state"], "sent")
         self.accounts.confirm("acme.wd1.myworkdayjobs.com")
+        self.accounts.sent("acme.wd1.myworkdayjobs.com")   # never back from "active"
         again = self.accounts.create("acme.wd1.myworkdayjobs.com", "other@example.com")
         self.assertEqual((again["password"], again["email"], again["state"]),
                          (first["password"], "ada@example.com", "active"))

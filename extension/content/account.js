@@ -11,20 +11,29 @@ const SIGN_IN = /^(sign|log) ?in$/;
 const TO_SIGN_UP = /^(create( an| a new| new)? account|sign up|register|new user\??|don'?t have an account( yet)?\?( sign up| create.*)?|create (a )?profile)$/;
 const TO_SIGN_IN = /^(sign|log) ?in$|already have an account/;
 const REFUSED = /(wrong|incorrect|invalid|not match|doesn'?t match|not recogni[sz]ed|locked|try again).{0,60}|(password|e-?mail|account).{0,40}(wrong|incorrect|invalid|not found)/i;
+const CONFIRM = /(verif|confirm|activat)\w*.{0,40}(e-?mail|account|address)|(e-?mail|account|address).{0,40}(verif|confirm|activat)/i;
 const EXISTS = /already (exists|registered|in use|have an account|been (used|registered))|account exists/i;
 
 /**
  * Workday covers the buttons that create an account or sign in with a layer that only lets a person through: it takes our
  * click without an error, and nothing is sent. That is the site's decision, so those two presses are left to the user.
+ * The layer over "Sign In" may be called "Submit", so it is found by its place.
  */
-const layered = item => item?.getAttribute('data-automation-id') === 'click_filter';
+function layerOf(item) {
+  if (!item) return null;
+  const { x, y, width, height } = item.getBoundingClientRect(), at = [x + width / 2, y + height / 2];
+  return all('[data-automation-id="click_filter"]').find(layer => {
+    const box = layer.getBoundingClientRect();
+    return layer === item || (box.left <= at[0] && at[0] <= box.right && box.top <= at[1] && at[1] <= box.bottom);
+  }) ?? null;
+}
 
 function button(pattern) {
   const matching = clickable().filter(item => pattern.test(plain(buttonText(item))) || pattern.test(plain(item.getAttribute('aria-label'))));
   // "Sign In" at the top of the site is not the one that belongs to this form
   const own = matching.filter(item => !closest(item, 'header, nav, [role="banner"], [role="navigation"]'));
   const list = own.length ? own : matching;
-  return list.find(layered) ?? list.find(item => item.nodeName !== 'A') ?? list[0] ?? null;
+  return list.find(layerOf) ?? list.find(item => item.nodeName !== 'A') ?? list[0] ?? null;
 }
 
 const emailField = fields => fields.find(field => field.kind === 'text' && /e-?mail|user ?name|login/i.test(`${field.label} ${field.element.name} ${field.element.type} ${field.element.autocomplete}`));
@@ -43,10 +52,11 @@ async function send(target, scan) {
 const tried = (run, what) => { run.tries = { ...run.tries, ...what }; run.report({ tries: run.tries, leaving: true }); };
 
 /** Everything is typed in, and the last press is the user's. */
-function handOver(run, submit) {
+function handOver(run, submit, { first = '', onPress } = {}) {
+  if (onPress) layerOf(submit).addEventListener('click', event => { if (event.isTrusted && !run.stopped) onPress(); }, { capture: true });
   submit.scrollIntoView({ block: 'center', behavior: 'instant' });
   tried(run, { handed: true });
-  return { ask: `Everything is filled in and the password is saved. This site only accepts a click from a person here, so please press ${buttonText(submit)} yourself. Preflight goes on after that.` };
+  return { ask: `${first}Everything is filled in and the password is saved. This site only accepts a click from a person here, so please press ${buttonText(submit)} yourself. Preflight goes on after that.` };
 }
 
 /** Go from signing in to signing up or back. A link that does nothing is pressed once, not again and again. */
@@ -71,7 +81,7 @@ export async function signIn(run, scan) {
   const saved = await call('account.find'), submit = button(SIGN_IN);
   let refusal = run.tries.handed ? complaints() : '';
   // Where the user presses the button, an unconfirmed account may never have been sent. Signing up finds out without a wrong password.
-  const unsent = saved?.state === 'pending' && layered(submit) && !run.tries.signUp;
+  const unsent = saved?.state === 'pending' && layerOf(submit) && !run.tries.signUp;
   if (saved && !run.tries.signIn && !unsent) {
     const fields = scan(), email = emailField(fields), password = fields.find(field => field.kind === 'password');
     if (!password || !submit) return { ask: 'I could not work out this sign-in page. Sign in, and Preflight goes on after that.' };
@@ -79,11 +89,12 @@ export async function signIn(run, scan) {
     await fill(password, { text: saved.password });
     if (run.stopped) return null;
     tried(run, { signIn: true });
-    if (layered(submit)) return handOver(run, submit);
+    if (layerOf(submit)) return handOver(run, submit, { first: saved.state === 'sent' ? 'If the site has sent you an email, open the link in it first. ' : '' });
     const { gone, error } = await send(submit, scan);
     if (gone) return null;
     refusal = error;
   }
+  if (saved && CONFIRM.test(refusal)) return { ask: `The site wants you to confirm your email address first ("${refusal}"). Open the link it sent you, then press ${submit ? buttonText(submit) : 'Sign In'} here again.` };
   // An account that was never confirmed may not exist after all
   if (saved?.state === 'active' || run.tries.signUp) {
     return { ask: `The site did not accept the saved password for ${saved?.email ?? 'this site'}${refusal ? ` ("${refusal}")` : ''}. Sign in or reset it, and Preflight goes on after that.` };
@@ -112,7 +123,7 @@ export async function signUp(run, scan) {
   const submit = button(CREATE), exists = run.tries.signUp && EXISTS.test(complaints());   // the site answered with a new page
   if (exists && (run.tries.fresh || run.tries.signIn)) return taken(run, saved);
   const reason = saved ? '' : await known(run);
-  if ((saved && !run.tries.signIn && (exists || !(saved.state === 'pending' && layered(submit)))) || reason) {
+  if ((saved && !run.tries.signIn && (exists || !(saved.state === 'pending' && layerOf(submit)))) || reason) {
     const link = button(TO_SIGN_IN);
     if (link) return swap(link, scan, passwords => passwords === 1);
   }
@@ -138,7 +149,8 @@ export async function signUp(run, scan) {
   }
   for (const field of terms.filter(field => field.required || terms.length === 1)) await fill(field, field.kind === 'checkbox' ? { checked: true } : { choices: field.options });
   if (!submit) return { ask: 'Everything is filled in, but I could not find the button that creates the account. Please press it.' };
-  if (layered(submit)) return handOver(run, submit);
+  // From here on the account may exist: a page that comes next has to sign in, not sign up again
+  if (layerOf(submit)) return handOver(run, submit, { onPress: () => call('account.sent').catch(() => {}) });
   const { gone, error } = await send(submit, scan);
   if (gone) return null;
   if (EXISTS.test(error)) return taken(run, account);

@@ -135,6 +135,9 @@ class Service:
     def do_account_save(self, site, email, password):
         self.accounts.save(site, email, password)
 
+    def do_account_sent(self, site):
+        self.accounts.sent(site)
+
     def do_account_confirm(self, site):
         self.accounts.confirm(site)
 

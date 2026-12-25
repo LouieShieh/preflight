@@ -131,7 +131,7 @@ async function accountsPage() {
     await show();
   });
   const row = account => [
-    [account.site, account.state === 'pending' && h('p.small.warn', 'Sign-up not confirmed')],
+    [account.site, account.state !== 'active' && h('p.small.warn', account.state === 'sent' ? 'Signed up, not signed in yet' : 'Sign-up not finished')],
     account.email, account.created, [copyPassword(account), forget(account)],
   ];
   const site = h('input', { id: 'site', placeholder: 'acme.wd5.myworkdayjobs.com', spellcheck: false });

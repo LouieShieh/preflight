@@ -91,7 +91,8 @@ def system_vault():
 
 
 class Accounts:
-    """Which sites have an account, and with which email. State is "pending" until the site has accepted it."""
+    """Which sites have an account, and with which email. State is "pending" while the
+    sign-up is only filled in, "sent" once it has gone out, and "active" when the site has let the user in."""
 
     def __init__(self, folder, vault):
         self.file = JsonFile(Path(folder) / "accounts.json", {})
@@ -120,11 +121,18 @@ class Accounts:
         self.file.update(lambda items: items.__setitem__(
             site, {"email": email, "state": state, "created": date.today().isoformat()}))
 
-    def confirm(self, site):
+    def _mark(self, site, state):
         def change(items):
             if site in items:
-                items[site]["state"] = "active"
+                items[site]["state"] = state
         self.file.update(change)
+
+    def sent(self, site):
+        if self.file.read().get(site, {}).get("state") == "pending":
+            self._mark(site, "sent")
+
+    def confirm(self, site):
+        self._mark(site, "active")
 
     def delete(self, site):
         account = self.file.read().get(site)

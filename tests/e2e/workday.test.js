@@ -126,3 +126,33 @@ test('signs in or up again where the user presses the button', { timeout: 60_000
   await second.waitFor(() => !!document.getElementById('first')?.value, 20_000);
   await world.send({ type: 'stop', tabId: second.tab });
 });
+
+test('after the sign-up comes the email, then the sign-in with the same password', { timeout: 60_000 }, async () => {
+  const layer = '[data-automation-id="click_filter"]', site = `mail.wd5.myworkdayjobs.com:${new URL(world.server.url).port}`;
+  const says = (page, pattern) => world.app.waitFor(async (tab, source) => { const run = (await chrome.storage.session.get(`run:${tab}`))[`run:${tab}`]; return new RegExp(source).test(run?.message) ? run : null; }, 15_000, page.tab, pattern.source);
+  const page = await world.open(world.url('mail.wd5.myworkdayjobs.com', `${JOB}/apply/applyManually`));
+  await page.evaluate(`localStorage.wd = '{"users":{},"mail":true}'`);
+  await page.goto(page.url);
+  await world.start(page);
+  await says(page, /please press Create Account yourself/);
+  assert.equal((await world.json('accounts.json'))[site].state, 'pending');
+  await page.click(layer);
+
+  // The button there is called "Submit" by the page, and pressing it is not submitting the application
+  await says(page, /open the link in it first.*please press Sign In yourself/);
+  assert.equal((await world.json('accounts.json'))[site].state, 'sent');
+  await page.click(layer);
+  const run = await says(page, /confirm your email address first/);
+  assert.equal(run.phase, 'needs_you');
+
+  // A new start signs in and does not sign up again
+  await world.send({ type: 'stop', tabId: page.tab });
+  await page.evaluate(`localStorage.wd = JSON.stringify({ ...JSON.parse(localStorage.wd), mail: false })`);
+  await page.goto(page.url);
+  await world.start(page);
+  await says(page, /please press Sign In yourself/);
+  await page.click(layer);
+  await page.waitFor(() => !!document.getElementById('first')?.value, 20_000);
+  assert.equal((await world.json('accounts.json'))[site].state, 'active');
+  await world.send({ type: 'stop', tabId: page.tab });
+});
