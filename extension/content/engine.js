@@ -501,7 +501,10 @@ export class Engine {
     await settled();
     const errors = pageErrors();
     if (this.stepName() === step && errors.length && errors.join('\n') !== old) {
-      for (const field of scan()) this.check(field);
+      const fields = scan();
+      // Some questions only show up once the site has checked the page. Fill them in and try again
+      if (fields.some(field => !this.items.has(this.id(field)))) { this.nudge = true; return; }
+      for (const field of fields) this.check(field);
       return this.say('needs_you', `The site did not accept this page: ${oneLine(errors[0])}`, { open: this.open().map(({ item }) => item.id) });
     }
     if (!moved) return this.say('needs_you', `I pressed ${next.text}, but the page did not change. Please have a look.`);
