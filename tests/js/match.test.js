@@ -65,7 +65,7 @@ const CHOICES = {
 // These look like something a rule knows but need to be read. A rule here would give a wrong answer.
 const OPEN = {
   text: ['Why did you want to become an engineer in your respective discipline?', 'What year did you graduate high school?', 'Tell us about a project on GitHub you are proud of and describe your part in it.'],
-  select: ['Are you currently enrolled at Northwest State University?', 'Do you require any reasonable adjustments or accommodations to participate in the recruitment process?',
+  select: ['Are you currently enrolled at Northwest State University?',
     'Are you able to be onsite in San Carlos, CA from Feb 1st - Feb 5th, 2027?', 'How would you describe your current level of experience using AI tools?', 'Would you need to relocate to work regularly from this office?',
     'If not 18 years old, can you furnish a state work permit?', 'Do you know any current or former employee of Acme?', 'Are you a member of any of these student groups?', 'What Acme sponsored conferences have you attended?'],
 };

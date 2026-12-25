@@ -21,10 +21,10 @@ JOB_TEXT = 14_000  # characters of a posting that are sent
 # Questions with legal weight. They are answered from the profile or by you, never by a model.
 SENSITIVE = re.compile(
     r"\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|"
-    r"sponsor|visa\b|work authori[sz]ation|authori[sz]ed to work|right to work|"
+    r"sponsor|visa\b|\bh-?1-?b\b|\bf-?1\b|work authori[sz]ation|authori[sz]ed to work|right to work|"
     r"permanent residen|green card|(work|residence) (permit|pass)|citizen|nationalit|immigration|"
     r"\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|"
-    r"\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|pronoun|veteran|disabilit|"
+    r"\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|\bpronouns?\b|veteran|disabilit|accommodation|"
     r"non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)", re.I)
 
 

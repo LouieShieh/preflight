@@ -101,3 +101,43 @@ test('places', () => {
   assert.deepEqual(countriesIn('Remote'), []);
   assert.deepEqual(countriesIn('Tell us more'), [], 'the word "us" is not a country');
 });
+
+test('questions that only look like another one', () => {
+  // Each of these was once answered wrongly on a real form
+  const decline = ['Yes', 'No', 'Prefer not to say'];
+  assert.ok(ask('Do you require any reasonable adjustments to take part in the recruitment process (wheelchair access in the office)?', YES_NO).ask);
+  assert.deepEqual(ask('Were you eligible for free school meals?', decline), { choice: 'Prefer not to say' });
+  assert.deepEqual(ask('Graduate Transcript', undefined, { kind: 'file' }), { skip: 'You have no graduate transcript' });
+  assert.deepEqual(ask('Undergraduate Transcript', undefined, { kind: 'file' }), { file: 'transcript' });
+  assert.ok(ask('How long have you been at your current address?').ask);
+  assert.equal(ask('Briefly describe a Python project you worked on. Please also give your available start date.', undefined, { kind: 'textarea' }), null);
+  assert.equal(ask('Field of Study in your Postgraduate degree', ['STEM', 'Law', 'None']), null);
+  assert.deepEqual(ask('Current year of study and expected graduation date?'), { value: 'Freshman, graduating December 2028' });
+  assert.equal(ask('What are your ideal internship dates?').value, '05/20/2027 to 09/01/2027');
+});
+
+test('being based there is not the same as moving there', () => {
+  assert.deepEqual(ask('Are you based in, or open to relocating to, Boston?', ["Yes, I'm based there", 'Open to relocating', 'No']), { choice: 'Open to relocating' });
+  assert.deepEqual(ask('Are you able to commute to Seattle for an in-person internship?', ['Yes', 'No - willing to relocate'], {}), { choice: 'No - willing to relocate' });
+  assert.deepEqual(ask('Are you willing to relocate?', ['Yes, I am willing to relocate', 'No, I am not willing to relocate']), { choice: 'Yes, I am willing to relocate' });
+});
+
+test('sponsorship for the internship itself is a question about now', () => {
+  for (const label of ['Will you now require immigration sponsorship by our company to attain or maintain your employment eligibility?', 'Would you need us to sponsor a visa for this internship?']) assert.match(ask(label, YES_NO).ask, /right now/, label);
+  assert.deepEqual(ask('Will you require sponsorship to continue working in the United States?', YES_NO), { choice: 'Yes' });
+});
+
+test('citizenship and residence settle the lists of countries', () => {
+  const label = 'Are you a citizen or resident of Cuba, Iran, North Korea or Syria?';
+  assert.deepEqual(ask(label, YES_NO), { choice: 'No' });
+  assert.ok(ask('Does your family do business in Cuba, Iran or Syria?', YES_NO).ask);
+  assert.ok(ask('Are you a citizen of Canada, Cuba or Iran?', YES_NO).ask);
+  assert.deepEqual(ask('Are you a U.S. citizen? Note: this is required by Federal, State, or local government contracts.', YES_NO), { choice: 'No' });
+});
+
+test('one address field takes the whole address', () => {
+  const home = { ...profile, address: { ...profile.address, line1: '1 Main St', postal: '20740' } };
+  const field = { label: 'Home Address', kind: 'text', required: true };
+  assert.equal(answer(field, { profile: home, wholeAddress: true }).value, '1 Main St, College Park, Maryland 20740');
+  assert.equal(answer(field, { profile: home, wholeAddress: false }).value, '1 Main St');
+});

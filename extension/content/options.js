@@ -48,11 +48,18 @@ export function polarity(option) {
 export function yesNo(options, yes) {
   const list = real(options);
   return pick(list.filter(option => plain(option).length < 5), yes ? 'Yes' : 'No')
-    ?? only(list.filter(option => polarity(option) === yes));
+    ?? only(list.filter(option => polarity(option) === yes))
+    ?? (yes ? null : only(list.filter(option => /^(neither|none( of the above)?|never|i (have|am|was) (not|never)\b.*|not applicable|n\/?a)$/.test(plain(option)))));
+}
+
+/** Among "I'm based there" and "Open to relocating", the one about moving. Null if the choices don't make that difference. */
+export function pickMove(options) {
+  return only(real(options).filter(option => /relocat|willing to move/.test(plain(option)) && !/(\bnot|n't|\bun(able|willing)|cannot|without)\b/.test(plain(option))));
 }
 
 export function decline(options) {
-  return real(options).find(option => /declin|prefer not|rather not|(do not|don'?t|not) (wish|want|care)|choose not|not (to )?(say|answer|disclose|state|specify|identify)|undisclosed|not (declared|disclosed|specified)|no answer/.test(plain(option))) ?? null;
+  // "Other ethnic group (prefer not to say or self-describe)" is a group
+  return real(options).find(option => !/^(other|another)\b(?!.{0,3}not )/.test(plain(option)) && /declin|prefer not|rather not|(do not|don'?t|not) (wish|want|care)|choose not|not (to )?(say|answer|disclose|state|specify|identify)|undisclosed|not (declared|disclosed|specified)|no answer/.test(plain(option))) ?? null;
 }
 
 /**
@@ -232,7 +239,7 @@ export function pickDegree(options, degree) {
 export function pickCompleted(options, degree) {
   const list = real(options);
   if (levelOf(degree) !== 'bachelor') return null;
-  return list.find(option => /some (college|university)/.test(plain(option))) ?? list.find(option => /high school|secondary|\bged\b/.test(plain(option))) ?? null;
+  return list.find(option => /some (college|university)/.test(plain(option))) ?? list.find(option => /high school|secondary|\bged\b/.test(plain(option)) && !/^(some|less|did not|no)\b/.test(plain(option))) ?? null;
 }
 
 const YEARS = [['freshman', 'freshmen', 'first', '1st'], ['sophomore', 'second', '2nd'], ['junior', 'third', '3rd'], ['senior', 'fourth', '4th', 'final']];
@@ -240,6 +247,12 @@ const YEARS = [['freshman', 'freshmen', 'first', '1st'], ['sophomore', 'second',
 export function pickYear(options, year) {
   const names = YEARS.find(row => row[0] === plain(year));
   if (!names) return pick(options, year);
+  // In winter a freshman is a "rising sophomore" for next summer
+  const rising = real(options).filter(option => /\brising\b/.test(plain(option)));
+  if (rising.length > 1) {
+    const next = YEARS[YEARS.indexOf(names) + 1] ?? [];
+    return only(rising.filter(option => next.some(name => plain(option).includes(name))));
+  }
   const found = real(options).filter(option => new RegExp(`\\b(${names.join('|')})\\b`).test(plain(option)) && !/phd|master|grad(uate)? student|law/.test(plain(option)));
   return found.length === 1 ? found[0] : pick(options, year) ?? only(real(options).filter(option => /undergrad/.test(plain(option))));
 }
@@ -281,6 +294,7 @@ export function pickCountry(options, country) {
 
 // Channels that say something about you: a school, a group, a person. Only picked if the user's own list names them.
 const PERSONAL = /campus|school|universit|college|student|society|nsbe|shpe|\bswe\b|women|black|latin|divers|alumni|agency|agent|employee|colleague|friend|referr|recruiter|fair|event|conference|other web/;
+const NAMED = /built ?in|indeed|glassdoor|zip ?recruiter|monster|dice|wellfound|angel ?list|efinancial/;   // a site you did not say you used
 const SOURCES = [
   [/website|careers? (page|site)|company site/, /website|web ?site|careers? (page|site)|company site/],
   [/job ?board/, /job ?(board|site|search)|online job/],
@@ -291,7 +305,7 @@ export function pickSource(options, wanted, company = '') {
   for (const text of wanted) {
     const list = real(options).filter(option => bare(option) === bare(text) || PERSONAL.test(plain(text)) || !PERSONAL.test(plain(option)));
     const like = SOURCES.find(([name]) => name.test(plain(text)))?.[1];
-    const found = like ? list.filter(option => like.test(plain(option))) : [];
+    const found = like ? list.filter(option => like.test(plain(option)) && (!NAMED.test(plain(option)) || /job (board|site)/.test(plain(option)))) : [];
     const own = company ? found.find(option => plain(option).includes(plain(company))) : null;
     const option = pick(list.filter(item => bare(item) === bare(text)), text) ?? own ?? found[0] ?? pick(list, text);
     if (option) return option;

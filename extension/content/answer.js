@@ -86,8 +86,8 @@ function authorization(key, field, { profile, job }) {
     return yesNo(!auth.needs_sponsorship, field);
   }
   // "Do you currently require..." is a different question from "now or in the future"
-  const future = /\bfuture\b|\bat any (time|point)\b|\bever\b|\blater\b|continue|maintain/.test(label);
-  const present = /\b(now|currently|current|immediately|at this time|to begin|begin working|to start|onboard)\b/.test(label);
+  const present = /\b(now|currently|current|immediately|at this time|to begin|begin working|to start|onboard)\b|\b(for|during) (this|the) (internship|summer)\b/.test(label);
+  const future = /\bfuture\b|\bat any (time|point)\b|\bever\b|\blater\b/.test(label) || (!present && /continue|maintain/.test(label));
   const needs = auth.needs_sponsorship && present && !future ? auth.needs_sponsorship_now : auth.needs_sponsorship;
   if (!known(needs)) return { ask: 'This asks about sponsorship right now. Your profile only says you will need it at some point.' };
   if (!choice) return { value: needs ? 'Yes' : 'No' };
@@ -96,6 +96,7 @@ function authorization(key, field, { profile, job }) {
 
 function eeo(key, field, { profile }) {
   const mine = lookup(profile, key);
+  if (key === 'eeo.accommodation' && !known(mine) && !(CHOICE.includes(field.kind) && pickers.decline(field.options))) return field.required ? { ask: 'This one is about your health. Answered once, it is remembered.' } : { skip: 'Voluntary' };
   if (!CHOICE.includes(field.kind)) return known(mine) ? text(mine) : { skip: 'Voluntary' };
   const option = known(mine) ? pickers.yesNo(field.options, plain(mine) === 'yes' ? true : plain(mine) === 'no' ? false : undefined)
     ?? pickers.pick(field.options, mine) : pickers.decline(field.options);
@@ -159,6 +160,7 @@ function byKey(key, field, context) {
   }
   if (key.startsWith('eeo.')) return eeo(key, field, context);
   if (key.startsWith('docs.')) {
+    if (key === 'docs.graduate_transcript') return { skip: 'You have no graduate transcript' };
     if (key === 'docs.resume_text') return { skip: 'The file is enough' };
     if (key === 'docs.cover_letter_text') return field.required ? { letter: true } : { skip: 'The file is enough' };
     return { file: key.slice(5) };
@@ -180,6 +182,7 @@ function byKey(key, field, context) {
       return options ? choose(pickers.usPerson(options, get('auth.us_person'))) ?? { ask: 'Please pick the category yourself.' } : { value: get('auth.us_person') ? 'Yes' : 'No' };
     case 'auth.us_citizen': {
       const country = get('auth.citizenship');
+      if (/resid|living in/.test(plain(field.label)) && /^(united states|usa?)\b/.test(plain(country))) return { ask: 'This asks about citizenship and residence together.' };
       return yesNo(known(country) ? /^(united states|usa?)\b/.test(plain(country)) : null, field, 'Your profile has no citizenship.');
     }
     case 'auth.citizenship': return known(get(key)) ? (options ? choose(pickers.pickCountry(options, get(key))) ?? { ask: 'Your country is not in the list as written.' } : text(get(key))) : { ask: 'Your profile has no citizenship.' };
@@ -187,7 +190,13 @@ function byKey(key, field, context) {
       ? (get(key) === false ? choose(pickers.pick(options, 'None', 'No clearance', 'I do not have a clearance', 'N/A', 'Not applicable')) : null) ?? { ask: 'Please pick your clearance level.' }
       : yesNo(get(key), field);
     case 'auth.any_employer': return { ask: 'Authorization for any employer is broader than what your profile says.' };
-    case 'auth.cpt': case 'auth.dual': case 'auth.sanctions': return { ask: 'Your profile does not cover this one.' };
+    case 'auth.sanctions': {
+      // Settled by where you live and which passport you hold, as long as the question is only about that
+      const label = plain(field.label), mine = [get('auth.citizenship'), get('address.country')];
+      const only = /\b(citizen|national|resident|reside|residence|located|living|live)\b/.test(label) && !/family|relative|business|travel|employ|spouse|on behalf/.test(label);
+      return only && mine.every(known) && !mine.some(name => label.includes(plain(name))) ? yesNo(false, field) : { ask: 'Your profile does not cover this one.' };
+    }
+    case 'auth.cpt': case 'auth.dual': return { ask: 'Your profile does not cover this one.' };
 
     case 'history.worked_here': return yesNo(inList(profile.experience, job.company) || get(key), field);
     case 'history.convicted': case 'history.noncompete': case 'history.government': case 'history.relatives':
@@ -198,8 +207,12 @@ function byKey(key, field, context) {
     case 'history.referrer': return field.required ? { ask: 'Did someone refer you?' } : { skip: 'Only if someone referred you' };
     case 'history.source': return options ? choose(pickers.pickSource(options, get(key) ?? [], job.company)) ?? { ask: 'None of the choices is in your list of sources.' } : text(get(key)?.[0]);
 
-    case 'availability.over_18': case 'availability.relocate': case 'availability.onsite': case 'availability.travel':
-      return known(get(key)) ? yesNo(get(key), field) : null;
+    case 'availability.relocate': case 'availability.onsite': {
+      const move = options && get('availability.relocate') === true ? pickers.pickMove(options) : null;
+      return move ? { choice: move } : known(get(key)) ? yesNo(get(key), field) : null;
+    }
+    case 'availability.over_18': case 'availability.travel': return known(get(key)) ? yesNo(get(key), field) : null;
+    case 'availability.minor': return (get('availability.over_18') === true ? choose(pickers.pick(options, 'N/A', 'Not applicable')) : null) ?? { ask: 'This is about being under 18.' };
     case 'availability.start': case 'availability.end':
       if (!known(get(key))) return { ask: 'Your profile has no dates yet.' };
       return options && key.endsWith('start') ? choose(pickers.pickStart(options, get(key))) : date(get(key), field);
@@ -224,8 +237,13 @@ function byKey(key, field, context) {
       return known(get('address.city')) ? { value: [get('address.city'), get('address.state'), field.kind === 'combobox' ? get('address.country') : ''].filter(Boolean).join(', '), search: get('address.city') } : null;
     case 'address.state': return options ? choose(pickers.pickState(options, get(key))) : text(get(key));
     case 'address.country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
+    case 'address.since': return field.required ? { ask: 'Your profile does not say since when you live there.' } : { skip: 'Not in your profile' };
     case 'address.line2': case 'address.county': return text(get(key)) ?? { skip: 'Not in your profile' };
-    case 'address.line1': case 'address.city': case 'address.postal': return text(get(key)) ?? (field.required ? { ask: 'Missing from your profile.' } : { skip: 'Not in your profile' });
+    case 'address.line1':
+      // The only address field of the form, so it has to hold all of it
+      if (known(get(key)) && context.wholeAddress && !/line|street/.test(plain(field.label))) return byKey('address.full', field, context);
+    // falls through
+    case 'address.city': case 'address.postal': return text(get(key)) ?? (field.required ? { ask: 'Missing from your profile.' } : { skip: 'Not in your profile' });
 
     case 'education.school': return options ? choose(pickers.pickSchool(options, school.school)) : text(school.school);
     case 'education.gpa': return entry('gpa', school, field) ?? { ask: 'Your profile has no GPA yet.' };
@@ -233,7 +251,8 @@ function byKey(key, field, context) {
     case 'education.level': return entry('degree', school, field);
     case 'education.major': return entry('major', school, field);
     case 'education.completed': return choose(pickers.pickCompleted(options, school.degree));
-    case 'education.end': return date(school.end, field);
+    case 'education.end': return !options && /year of study|class standing|current year/.test(plain(field.label)) && known(school.year)
+      ? { value: `${school.year}, graduating ${formatDate(school.end, 'long')}` } : date(school.end, field);
     case 'education.year': return options ? choose(pickers.pickYear(options, school.year)) : text(school.year);
     case 'education.enrolled': return school.end && context.today && school.end > context.today.slice(0, 7) ? yesNo(true, field) : null;
 

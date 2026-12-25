@@ -5,7 +5,7 @@ import { answer, mayAskClaude } from './answer.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
 import { readJob } from './job.js';
-import { forbidsAi } from './match.js';
+import { classify, forbidsAi } from './match.js';
 import { decline, pick, pickSimilar, real } from './options.js';
 import { adders, applyButton, botCheck, nextButton, pageErrors, pageKind, pageText, progress } from './steps.js';
 import { current, scan } from './scan.js';
@@ -165,7 +165,8 @@ export class Engine {
     // Answers can reveal more questions, so read the page again until nothing new shows up
     const handled = new Set();
     for (let pass = 0; pass < 8 && !this.stopped; pass++) {
-      const todo = scan().filter(field => !handled.has(this.id(field)));
+      const onPage = scan(), todo = onPage.filter(field => !handled.has(this.id(field)));
+      this.wholeAddress = !onPage.some(field => ['address.city', 'address.postal'].includes(classify(field)));
       if (!todo.length) break;
       // The résumé goes first: many sites read it and overwrite fields with what they found
       todo.sort((a, b) => (b.kind === 'file') - (a.kind === 'file'));
@@ -212,7 +213,7 @@ export class Engine {
     }
   }
 
-  context() { return { profile: this.profile, job: this.job, today: today(), appliedBefore: !!this.before?.length }; }
+  context() { return { profile: this.profile, job: this.job, today: today(), appliedBefore: !!this.before?.length, wholeAddress: this.wholeAddress }; }
 
   /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
   async decide(field, saved) {

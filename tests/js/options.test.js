@@ -114,3 +114,14 @@ test('how did you hear about us', () => {
   assert.equal(o.pickSource(['LinkedIn', 'Glassdoor'], mine), null);
   assert.equal(o.pickSource(['LinkedIn', 'Employee Referral', 'Other'], mine), 'Other');
 });
+
+test('options that only look right', () => {
+  assert.equal(o.pickCompleted(['Some High School', 'High School Diploma/GED', "Bachelor's Degree"], 'Bachelor of Science'), 'High School Diploma/GED');
+  assert.equal(o.pickYear(['Rising Freshman', 'Rising Sophomore', 'Rising Junior', 'Rising Senior'], 'Freshman'), 'Rising Sophomore');
+  assert.equal(o.pickYear(['Freshman', 'Sophomore', 'Junior'], 'Freshman'), 'Freshman');
+  assert.equal(o.decline(['Asian', 'Other ethnic group; (Prefer not to say or self-describe)']), null);
+  assert.equal(o.decline(['Male', 'Female', 'Other/Not declared']), 'Other/Not declared');
+  assert.equal(o.yesNo(['Current Employee', 'Current Contractor', 'Neither'], false), 'Neither');
+  assert.equal(o.pickSource(['BuiltIn Job Search', 'Conference', 'Other'], ['Company website', 'Job board']), 'Other');
+  assert.equal(o.pickSource(['Job Board (e.g., Indeed)', 'Conference', 'Other'], ['Company website', 'Job board']), 'Job Board (e.g., Indeed)');
+});
