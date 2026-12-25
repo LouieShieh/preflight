@@ -51,3 +51,23 @@ export function formatDate(value, pattern = '') {
   if (date.day) return `${two(date.month)}/${two(date.day)}/${date.year}`;
   return `${MONTHS[date.month - 1]} ${date.year}`;
 }
+
+/** How a text writes the name that an address runs together: "statestreet" is "State Street". Null if it never does. */
+export function spelled(slug, text) {
+  const words = text.split(/\s+/), wanted = slug.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!wanted) return null;
+  for (let from = 0; from < words.length; from++) {
+    for (let joined = '', to = from; to < from + 5 && to < words.length; to++) {
+      joined += words[to].toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (joined === wanted && /^\W*[A-Z0-9]/.test(words[from])) return words.slice(from, to + 1).join(' ').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+      if (!wanted.startsWith(joined)) break;
+    }
+  }
+  return null;
+}
+
+/** Workday names the legal entity ("SSB&T", "0042 Acme, Inc."). If that is not the name in the address, see what the posting calls it. */
+export function companyName(tenant, entity, text) {
+  const name = (entity ?? '').replace(/^\d+\s+/, '').replace(/,?\s+(inc|llc|l\.l\.c|ltd|corp|gmbh|plc|l\.?p)\.?$/i, '').trim();
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(tenant.toLowerCase()) ? name : spelled(tenant, text) ?? name;
+}

@@ -2,6 +2,7 @@
 
 import { oneLine, textOf, visible } from './dom.js';
 import { payIn } from './pay.js';
+import { companyName } from './text.js';
 
 const LIMIT = 20_000;
 const NOT_THE_POSTING = 'form, fieldset, label, button, nav, header, footer, aside, iframe, [role="form"], [role="navigation"]';   // Claude gets this text, so no questions about visas etc.
@@ -58,11 +59,20 @@ const SITES = [
     const tenant = match[1] ?? location.hostname.split('.')[0];
     const reply = await fetch(`/wday/cxs/${tenant}/${match[2]}/job/${match[3]}`, { headers: { accept: 'application/json' } });
     const { jobPostingInfo: job, hiringOrganization } = await reply.json();
-    return { company: oneLine(hiringOrganization?.name?.replace(/^\d+\s+/, '')) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '), text: strip(job.jobDescription), released: day(job.startDate) };
+    const text = strip(job.jobDescription);
+    return { company: companyName(tenant, oneLine(hiringOrganization?.name), `${job.title}\n${text}`) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '), text, released: day(job.startDate) };
   } },
-  { ats: 'Greenhouse', host: /greenhouse\.io$/, read() {
+  { ats: 'Greenhouse', host: /greenhouse\.io$/, async read() {
     const about = /^Job Application for (.+) at (.+)$/.exec(oneLine(document.title));
-    return { company: about?.[2] ?? titleCase(new URLSearchParams(location.search).get('for') ?? location.pathname.split('/')[1]), title: about?.[1] ?? first(document, 'h1'), location: first(document, '.job__location', '.location'), text: first(document, '.job__description', '#content'), released: published() };
+    // A form inside a company's own site shows only the questions. The posting itself is public.
+    const query = new URLSearchParams(location.search), board = query.get('for') ?? '', id = query.get('token') ?? '';
+    if (/^\w+$/.test(board) && /^\d+$/.test(id) && !document.querySelector('.job__description')) {
+      try {
+        const job = await (await fetch(`https://boards-api.greenhouse.io/v1/boards/${board}/jobs/${id}`, { credentials: 'omit' })).json();
+        if (job.title) return { company: oneLine(job.company_name), title: oneLine(job.title), location: oneLine(job.location?.name), text: strip(strip(job.content)), released: day(job.first_published) };
+      } catch { /* not public any more */ }
+    }
+    return { company: about?.[2] ?? titleCase(board || location.pathname.split('/')[1]), title: about?.[1] ?? first(document, 'h1'), location: first(document, '.job__location', '.location'), text: first(document, '.job__description', '#content'), released: published() };
   } },
   { ats: 'Lever', host: /lever\.co$/, async read() {
     const posting = /\/apply\/?$/.test(location.pathname) ? await page(location.pathname.replace(/\/apply\/?$/, '')) : document;
