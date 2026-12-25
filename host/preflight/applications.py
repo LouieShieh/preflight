@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from .store import JsonFile
 
 TRACKING = re.compile(r"^(utm_|gh_src|ref|source|src|lever-|trk|fbclid|gclid)", re.I)
+WORKDAY = re.compile(r"\.(myworkdayjobs|myworkdaysite)\.com(:\d+)?$")
 STATES = ("started", "ready", "submitted")
 FOLLOW_UP_DAYS = 14
 
@@ -17,7 +18,18 @@ def clean_url(url):
     parts = urlsplit(url or "")
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not TRACKING.match(k)])
     path = re.sub(r"/(apply(/.*)?|application|c/new)/?$", "", parts.path).rstrip("/")
+    if WORKDAY.search(parts.netloc):
+        path = re.sub(r"^/[a-z]{2}-[A-Z]{2}(?=/)", "", path)  # the language, which is there only on some pages of the same job
     return f"{parts.scheme}://{parts.netloc}{path}" + (f"?{query}" if query else "")
+
+
+def _merge(item, other):
+    """Put a second entry for the same posting into the first one. The further state wins, and no answer is lost."""
+    answers = {a["question"]: a for a in [*item.get("answers", []), *other.get("answers", [])]}
+    item.update({**other, **item, "url": clean_url(item["url"]), "started": min(item["started"], other["started"]),
+                 "state": max(item["state"], other["state"], key=STATES.index)})
+    if answers:
+        item["answers"] = list(answers.values())
 
 
 class Applications:
@@ -28,7 +40,7 @@ class Applications:
         return sorted(self.file.read(), key=lambda item: item["updated"], reverse=True)
 
     def find(self, url):
-        return next((item for item in self.file.read() if item["url"] == clean_url(url)), None)
+        return next((item for item in self.file.read() if clean_url(item["url"]) == clean_url(url)), None)
 
     def record(self, job, state, today=None, answers=None):
         """Create or update the entry for one posting. A submitted application never goes back to "started"."""
@@ -36,7 +48,11 @@ class Applications:
         details = {k: job[k] for k in ("company", "title", "location", "ats", "letter", "released", "pay") if job.get(k)}
 
         def change(items):
-            item = next((i for i in items if i["url"] == clean_url(job["url"])), None)
+            same = [i for i in items if clean_url(i["url"]) == clean_url(job["url"])]
+            item = same[0] if same else None
+            for other in same[1:]:  # kept twice by an older version, which took the language in the address for a part of it
+                _merge(item, other)
+                items.remove(other)
             if item is None:
                 item = {"url": clean_url(job["url"]), "state": state, "started": today}
                 items.append(item)

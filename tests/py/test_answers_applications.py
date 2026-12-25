@@ -51,10 +51,26 @@ class ApplicationsTest(unittest.TestCase):
         self.assertEqual(clean_url("https://jobs.lever.co/acme/123/apply?utm_source=x&lever-source=y"),
                          "https://jobs.lever.co/acme/123")
         self.assertEqual(clean_url("https://acme.com/careers?gh_jid=42&gh_src=abc"), "https://acme.com/careers?gh_jid=42")
+        job = "https://acme.wd1.myworkdayjobs.com/External/job/Austin/Intern_R1"
+        self.assertEqual(clean_url("https://acme.wd1.myworkdayjobs.com/en-US/External/job/Austin/Intern_R1/apply/applyManually"), job)
+        self.assertEqual(clean_url("https://acme.com/en-US/jobs/1"), "https://acme.com/en-US/jobs/1")
         self.log.record({"url": "https://jobs.lever.co/acme/123", "company": "Acme"}, "started")
         self.log.record({"url": "https://jobs.lever.co/acme/123/apply", "title": "Intern"}, "ready")
         (item,) = self.log.list()
         self.assertEqual((item["company"], item["title"], item["state"]), ("Acme", "Intern", "ready"))
+
+    def test_two_entries_for_one_job_become_one(self):
+        """An older version kept a Workday job twice, with and without the language in its address."""
+        url = "https://acme.wd1.myworkdayjobs.com/{}External/job/Austin/Intern_R1"
+        old = {"company": "Acme", "started": "2026-12-25", "updated": "2026-12-25"}
+        self.log.file.write([{**old, "url": url.format(""), "state": "ready", "answers": [{"question": "A", "answer": "1"}]},
+                             {**old, "url": "https://b.example/2", "state": "started"},
+                             {**old, "url": url.format("en-US/"), "state": "started", "started": "2026-12-26", "answers": [{"question": "B", "answer": "2"}]}])
+        self.assertEqual(self.log.find(url.format("en-US/"))["state"], "ready")
+        item = self.log.record({"url": url.format("en-US/")}, "started")
+        self.assertEqual((item["url"], item["state"], item["started"]), (url.format(""), "ready", "2026-12-25"))
+        self.assertEqual([a["question"] for a in item["answers"]], ["A", "B"])
+        self.assertEqual(len(self.log.list()), 2)
 
     def test_submitted_is_final(self):
         job = {"url": "https://a.example/1", "company": "Acme"}
