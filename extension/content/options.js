@@ -253,6 +253,8 @@ export function pickDegree(options, degree) {
   const letters = /of (science|arts|engineering)/.exec(plain(degree))?.[1];
   const short = { science: /\bb\.?\s?s\.?c?\b|of science/, arts: /\bb\.?\s?a\b|of arts/, engineering: /\bb\.?\s?e(ng)?\b|of engineering/ }[letters];
   if (short) narrow(option => short.test(plain(option)));
+  // "Bachelors" next to "Bachelors or Equivalent Experience" and "Diploma to a Bachelor's Degree"
+  narrow(option => /^(bachelor|master|associate|doctorate|doctoral|phd|doctoratephd|highschool)s?(degree|diploma)?$/.test(option.toLowerCase().replace(/[^a-z]/g, '')));
   return found.length === 1 ? found[0] : pick(found, degree, "Bachelor's Degree", 'Undergraduate');
 }
 
