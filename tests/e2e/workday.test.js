@@ -62,6 +62,9 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   run = await world.rest(page, ['ready'], 45_000);
   assert.equal(run.message, 'Everything is filled in. Read it once more, then press Submit.');
   assert.equal(byLabel(run)['Please check one of the boxes below:'].value, 'I do not want to answer');
+  const signed = await page.evaluate('window.data'), now = new Date();
+  assert.deepEqual([signed['signed-m'], signed['signed-d'], signed['signed-y']], [now.getMonth() + 1, now.getDate(), now.getFullYear()].map(String));
+  assert.deepEqual(Object.keys(signed).filter(key => key.startsWith('dis')), ['dis2'], 'no other box was clicked on the way');
   assert.equal(await page.evaluate('window.submitted'), 0);
 
   await page.click('[data-automation-id="pageFooterNextButton"]');

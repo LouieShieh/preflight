@@ -112,8 +112,12 @@ async function fillChoices(field, choices) {
     if (!known.includes(choice)) throw new FillError(`There is no option "${choice}".`);
     if (known.indexOf(choice) !== known.lastIndexOf(choice)) throw new FillError('I can\'t tell the choices apart.');
   }
+  // What is wrong goes first: a ticked box can lock the others
+  if (field.kind === 'checkboxes') for (const [index, element] of field.elements.entries()) if (!wanted.has(known[index])) await toggle(element, false);
   for (const [index, element] of field.elements.entries()) {
-    if (field.kind === 'checkboxes' || wanted.has(known[index])) await toggle(element, wanted.has(known[index]));
+    if (!wanted.has(known[index])) continue;
+    await until(() => !element.disabled, 500, 25);
+    await toggle(element, true);
   }
 }
 

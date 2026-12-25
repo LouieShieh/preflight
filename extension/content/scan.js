@@ -54,11 +54,14 @@ function menuButton(input) {
   return document.querySelectorAll('button[jv-add-attachment]')[[...document.querySelectorAll('.jv-add-attachment input[type="file"]')].indexOf(input)] ?? null;
 }
 
+/** Where only one box may be ticked, Workday locks the others. They still belong to the question. */
+const lockedByAnother = element => element.type === 'checkbox' && !!closest(element, '[data-automation-id$="CheckboxGroup"]')?.querySelector('input:checked');
+
 function controls(root) {
   const found = [];
   for (const element of all(CONTROL, root)) {
     if (element.nodeName === 'INPUT' && IGNORED_TYPES.has(element.type)) continue;
-    if (element.disabled || element.getAttribute('aria-disabled') === 'true') continue;
+    if ((element.disabled || element.getAttribute('aria-disabled') === 'true') && !lockedByAnother(element)) continue;
     const kind = kindOf(element);
     if (element.readOnly && kind === 'text') continue;
     if (kind !== 'radio' && kind !== 'checkbox' && kind !== 'file' && element.getAttribute('aria-hidden') === 'true') continue;
