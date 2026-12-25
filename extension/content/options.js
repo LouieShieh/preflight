@@ -37,6 +37,24 @@ export function pickSimilar(options, text, least = 0.6) {
   return ranked[0][1];
 }
 
+const SAME = { male: 'man', man: 'male', female: 'woman', woman: 'female' };
+
+/**
+ * The option for a race, ethnicity or gender the user wrote in their own words. "East Asian / Asian" is "Asian (Not Hispanic
+ * or Latino)" and "Asian or Asian American", but never "White and Asian": only the whole name of a group counts.
+ */
+export function pickGroup(options, text) {
+  const parts = name => [name, ...name.split(/\s*[/,;]\s*|\s+or\s+/i)].map(bare).filter(Boolean);
+  const list = real(options).map(option => [option, parts(option.replace(/\s*\([^]*$/, ''))]);
+  const mine = parts(String(text ?? ''));
+  const wider = mine.filter(name => /^(north|south|east|west|central)\w* (east\w* )?asian$/.test(name)).map(() => 'asian');
+  for (const name of [...mine, ...mine.map(name => SAME[name]), ...wider].filter(Boolean)) {
+    const found = list.filter(([, names]) => names.includes(name));
+    if (found.length === 1) return found[0][0];
+  }
+  return null;
+}
+
 // --- Yes and no -------------------------------------------------------------------------------------------------------
 
 /** true, false or null: which way an option such as "No, I do not require sponsorship" points. */

@@ -99,8 +99,9 @@ function eeo(key, field, { profile }) {
   if (key === 'eeo.accommodation' && !known(mine) && !(CHOICE.includes(field.kind) && pickers.decline(field.options))) return field.required ? { ask: 'This one is about your health. Answered once, it is remembered.' } : { skip: 'Voluntary' };
   if (!CHOICE.includes(field.kind)) return known(mine) ? text(mine) : { skip: 'Voluntary' };
   const option = known(mine) ? pickers.yesNo(field.options, plain(mine) === 'yes' ? true : plain(mine) === 'no' ? false : undefined)
-    ?? pickers.pick(field.options, mine) : pickers.decline(field.options);
+    ?? (/race|gender$/.test(key) ? pickers.pickGroup(field.options, mine) : pickers.pick(field.options, mine)) : pickers.decline(field.options);
   if (option) return { choice: option };
+  if (known(mine)) return { ask: `Your profile says "${mine}", which is not one of the choices here.` };
   return field.required ? { ask: 'There is no "decline to answer" option.' } : { skip: 'Voluntary' };
 }
 

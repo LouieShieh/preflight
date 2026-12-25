@@ -131,3 +131,15 @@ test('options that only look right', () => {
   assert.equal(o.pickSource(['BuiltIn Job Search', 'Conference', 'Other'], ['Company website', 'Job board']), 'Other');
   assert.equal(o.pickSource(['Job Board (e.g., Indeed)', 'Conference', 'Other'], ['Company website', 'Job board']), 'Job Board (e.g., Indeed)');
 });
+
+test('a group written in your own words', () => {
+  const mine = 'East Asian/ Asian';
+  assert.equal(o.pickGroup(['White', 'Asian', 'Two or More Races'], mine), 'Asian');
+  assert.equal(o.pickGroup(['White (Not Hispanic or Latino)', 'Asian (Not Hispanic or Latino)'], mine), 'Asian (Not Hispanic or Latino)');
+  assert.equal(o.pickGroup(['White', 'Asian or Asian American', 'White and Asian'], 'East Asian'), 'Asian or Asian American');
+  assert.equal(o.pickGroup(['East Asian', 'South Asian', 'White'], mine), 'East Asian');
+  assert.equal(o.pickGroup(['South Asian', 'White and Asian', 'White'], mine), null);
+  assert.equal(o.pickGroup(['White', 'Native Hawaiian or Other Pacific Islander'], 'Native Hawaiian'), 'Native Hawaiian or Other Pacific Islander');
+  assert.equal(o.pickGroup(['Man', 'Woman', 'Non-binary'], 'Female'), 'Woman');
+  assert.equal(o.pickGroup(['Cisgender man', 'Transgender man'], 'Male'), null);
+});

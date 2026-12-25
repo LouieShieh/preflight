@@ -141,3 +141,11 @@ test('one address field takes the whole address', () => {
   assert.equal(answer(field, { profile: home, wholeAddress: true }).value, '1 Main St, College Park, Maryland 20740');
   assert.equal(answer(field, { profile: home, wholeAddress: false }).value, '1 Main St');
 });
+
+test('a voluntary answer you did give is never dropped quietly', () => {
+  const context = { profile: { ...profile, eeo: { race: 'East Asian / Asian' } }, job: {} };
+  const ask = options => answer({ label: 'Please identify your race', kind: 'combobox', options, required: false }, context);
+  assert.deepEqual(ask(['Asian', 'White', 'Decline To Self Identify']), { choice: 'Asian' });
+  assert.match(ask(['Welsh', 'Scottish', 'Prefer not to say']).ask, /not one of the choices/);
+  assert.deepEqual(answer({ label: 'Please identify your race', kind: 'combobox', options: ['Asian', 'Prefer not to say'], required: false }, { profile, job: {} }), { choice: 'Prefer not to say' });
+});
