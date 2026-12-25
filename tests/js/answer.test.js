@@ -144,6 +144,12 @@ test('one address field takes the whole address', () => {
   assert.equal(answer(field, { profile: home, wholeAddress: false }).value, '1 Main St');
 });
 
+test('a box that stands alone is not answered with a word', () => {
+  const box = required => answer({ label: 'White (Not Hispanic or Latino)', kind: 'checkbox', required }, { profile: { ...profile, eeo: { hispanic: 'No', race: 'Asian' } }, job: {} });
+  assert.match(box(true).ask, /Tick this one yourself/);
+  assert.deepEqual(box(false), { skip: 'Voluntary' });
+});
+
 test('a voluntary answer you did give is never dropped quietly', () => {
   const context = { profile: { ...profile, eeo: { race: 'East Asian / Asian' } }, job: {} };
   const ask = options => answer({ label: 'Please identify your race', kind: 'combobox', options, required: false }, context);

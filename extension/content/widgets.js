@@ -94,6 +94,7 @@ async function fillSelect(field, choice) {
 
 /** Click a radio button, checkbox or yes/no button until it is in the wanted state. */
 async function toggle(element, wanted) {
+  if (typeof wanted !== 'boolean') throw new FillError('This is a box to tick, not a text.');
   if (isOn(element) === wanted) return;
   const targets = [element, ...(element.labels ?? []), parent(element)].filter(Boolean);
   for (const target of targets.filter((target, index) => visible(target) || index === 0)) {

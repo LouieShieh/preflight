@@ -97,6 +97,8 @@ function authorization(key, field, { profile, job }) {
 function eeo(key, field, { profile }) {
   const mine = lookup(profile, key);
   if (key === 'eeo.accommodation' && !known(mine) && !(CHOICE.includes(field.kind) && pickers.decline(field.options))) return field.required ? { ask: 'This one is about your health. Answered once, it is remembered.' } : { skip: 'Voluntary' };
+  // One box alone, such as "White": without the others it is not clear what an empty box would say
+  if (field.kind === 'checkbox') return field.required ? { ask: 'Tick this one yourself if it is true for you.' } : { skip: 'Voluntary' };
   if (!CHOICE.includes(field.kind)) return known(mine) ? text(mine) : { skip: 'Voluntary' };
   const option = known(mine) ? pickers.yesNo(field.options, plain(mine) === 'yes' ? true : plain(mine) === 'no' ? false : undefined)
     ?? (/race|gender$/.test(key) ? pickers.pickGroup(field.options, mine) : pickers.pick(field.options, mine)) : pickers.decline(field.options);
