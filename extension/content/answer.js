@@ -177,7 +177,8 @@ function byKey(key, field, context) {
   }
   if (key.startsWith('consent.')) {
     const saved = { 'consent.sms': 'history.sms', 'consent.pool': 'history.talent_pool' }[key];
-    return saved && field.kind !== 'checkbox' ? yesNo(get(saved), field) : { ask: 'Please read this and answer it yourself.' };
+    if (!saved || field.kind === 'checkbox') return { ask: 'Please read this and answer it yourself.' };
+    return yesNo(get(saved), field) ?? (key === 'consent.sms' && options ? choose(pickers.pickChannel(options, get(saved))) : null);
   }
   if (key.startsWith('eeo.')) return eeo(key, field, context);
   if (key.startsWith('docs.')) {
@@ -210,6 +211,7 @@ function byKey(key, field, context) {
     case 'auth.clearance': return options && !pickers.yesNo(options, true)
       ? (get(key) === false ? choose(pickers.pick(options, 'None', 'No clearance', 'I do not have a clearance', 'N/A', 'Not applicable')) : null) ?? { ask: 'Please pick your clearance level.' }
       : yesNo(get(key), field);
+    case 'auth.details': return text(get(key)) ?? (field.required ? { ask: 'Your profile has no text about your work authorization yet.' } : { skip: 'Only if the answer above needs it' });
     case 'auth.any_employer': return { ask: 'Authorization for any employer is broader than what your profile says.' };
     case 'auth.sanctions': {
       // Settled by where you live and which passport you hold, as long as the question is only about that
@@ -222,6 +224,8 @@ function byKey(key, field, context) {
     case 'history.worked_here': return yesNo(inList(profile.experience, job.company) || get(key), field);
     case 'history.convicted': case 'history.noncompete': case 'history.government': case 'history.relatives':
       return yesNo(get(key), field);
+    // Someone without relatives there may still know people
+    case 'history.knows': return get('history.relatives') === true ? yesNo(true, field) : { ask: `Only you know whether you know someone at ${job.company || 'this company'}.` };
     case 'history.applied_before': {
       const { same, company = [], complete } = context.before ?? {};
       if (same || company.length) return yesNo(true, field);

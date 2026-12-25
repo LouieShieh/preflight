@@ -81,6 +81,13 @@ export function pickMove(options) {
   return only(real(options).filter(option => /relocat|willing to move/.test(plain(option)) && !/(\bnot|n't|\bun(able|willing)|cannot|without)\b/.test(plain(option))));
 }
 
+/** "How may we contact you?", with choices such as "Email only" and "Email & SMS". */
+export function pickChannel(options, sms) {
+  const texts = option => /\bsms\b|text messag|\btexts?\b/.test(plain(option)), mails = option => /\be-?mails?\b/.test(plain(option));
+  const list = real(options);
+  return sms ? only(list.filter(option => texts(option) && mails(option))) ?? only(list.filter(texts)) : only(list.filter(option => mails(option) && !texts(option)));
+}
+
 export function decline(options) {
   // "Other ethnic group (prefer not to say or self-describe)" is a group
   return real(options).find(option => !/^(other|another)\b(?!.{0,3}not )/.test(plain(option)) && /declin|prefer not|rather not|(do not|don'?t|not) (wish|want|care)|choose not|not (to )?(say|answer|disclose|state|specify|identify)|undisclosed|not (declared|disclosed|specified)|no answer/.test(plain(option))) ?? null;

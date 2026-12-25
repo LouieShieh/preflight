@@ -28,6 +28,8 @@
       { "key": "auth.needs_sponsorship_now", "label": "Will you need it to start the job itself?", "type": "yesno",
         "help": "Some forms ask about now and later separately. Blank: you are asked each time." },
       { "key": "auth.status", "label": "Current status", "type": "text", "help": "e.g. F-1 student" },
+      { "key": "auth.details", "label": "Your work authorization in a sentence or two", "type": "longtext",
+        "help": "For forms that ask you to explain it, usually after a No to \"unrestricted\" authorization. Blank: you are asked each time." },
       { "key": "auth.citizenship", "label": "Country of citizenship", "type": "text" },
       { "key": "auth.us_person", "label": "Are you a U.S. person? (citizen, green card holder, refugee, asylee)", "type": "yesno" },
       { "key": "auth.clearance", "label": "Do you hold a U.S. security clearance?", "type": "yesno" }

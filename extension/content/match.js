@@ -24,6 +24,7 @@ export const RULES = [
   rule('docs.resume_text', /^(paste |enter )?(your )?(resume|résumé|cv)( ?\/ ?cv)?( text)?$/, { kinds: ['textarea'] }),
 
   // --- Follow-ups to the question above, which only make sense together with it ---------------------------------------
+  rule('auth.details', /\b(details?|explain|describe|elaborate)\b.*\b(work authori[sz]ation|authori[sz]ation to work|sponsorship|immigration status|visa status)\b/, { kinds: TEXT }),
   rule('follow_up', /^\(?(if|for) (yes|no|so|not|other|others|applicable|you (answered|selected|chose|responded|said|checked|heard|learned|attended|were referred|are a relative)|answered|selected|the above|any|referred|your \w+ is not listed|["'(])|^if .{0,40}\b(other|yes|no)\b.{0,20}(,|please|:|above|to )|^please (specify|explain|elaborate|provide (additional|more|any additional) (detail|context|information))|answer(ed)? above|previous question|^other,? please|^details?$|in more details?$|\(for source\)$|\(if different\b/, { kinds: TEXT }),
 
   // --- Agreements and signatures ---------------------------------------------------------------------------------------
@@ -63,11 +64,12 @@ export const RULES = [
 
   // --- Yes/no questions employers repeat --------------------------------------------------------------------------------
   rule('availability.minor', /(under|younger than) (the age of )?(18|eighteen)\b.*(permit|proof|furnish|certificate)/, { kinds: CHOICE }),
-  rule('availability.over_18', /(at least|over|minimum of|are you|above|currently) ?(the age of )?(18|eighteen)\b|\b18 (years|or older)|legal(ly)? (working )?age|age of majority/, { not: /^if|under 18|permit/ }),
+  rule('availability.over_18', /(at least|over|minimum of|are you|above|currently) ?(the age of )?(18|eighteen)\b|\b18 (years|or older)|legal(ly)? (working )?age|age of majority|minimum (legal |working )?age\b/, { not: /^if|under 18|permit/ }),
   rule('history.convicted', /convict|felony|misdemeanor|criminal (record|history|offen)|plea?d(ed)? guilty/),
   rule('history.noncompete', /non-? ?compet|non-? ?solicit|restrictive covenant|garden leave|(agreement|contract\w*|obligation|restriction)s?\b.*(prevent|restrict|limit|prohibit|interfere|impact|hinder|on your employment)/, { not: /civilian|ethics/ }),
   rule('history.government', /government (employee|official)|public official|employed by (the|a) (federal|state|u\.?s\.?) government|politically exposed/, { not: /family/ }),
   rule('history.relatives', /\brelatives?\b|\brelated to (any|an?|some)(one|body)?\b|family members?/, { kinds: CHOICE, not: /relative to|health care/ }),
+  rule('history.knows', /\bknow ((any|some)(one|body)\b.*\b(work|employ)|any ((current|former|past|present|or) )*employees?\b)/, { kinds: CHOICE }),
   rule('history.applied_before', /\bfiled an application\b.*\bbefore\b|(previously|ever|before|already|last \d+|within the (last|past))\b.*\bappl(y|ied)\b|\bappl(y|ied)\b.*(before|previously|in the past|(past|last) \d+)/),
   rule('history.source', /how (did|have|do) you (first |originally |initially )?(hear|learn|find|come across|discover)|where did you (first |originally |initially )?(hear|find|learn|see)|(referral|application|candidate|recruit\w*) source|^source$|heard about us/, { not: /in more detail|please (explain|elaborate)|who (referred|told)|find (the|this) (interview|process)/ }),
   rule('history.references', /\b(professional |work |personal )?references?\b.*\b(name|contact|phone|e-?mail|list|provide)|(name|contact|phone|e-?mail|list|provide)\b.*\breferences?\b/, { kinds: TEXT, not: /reference (number|code|id)|job reference/ }),

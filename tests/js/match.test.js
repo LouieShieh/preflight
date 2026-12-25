@@ -52,11 +52,12 @@ const CHOICES = {
   'eeo.disability': ['Disability Status'],
   'history.worked_here': ['Have you ever worked for Acme before, as an employee or a contractor/consultant?', 'Are you a current or former Acme employee?'],
   'history.relatives': ['Do you have any relatives employed by Acme?'],
+  'history.knows': ['Do you know any current or former employee of Acme?', 'Do you know anyone that currently works for Acme? Note: The purpose of this question is to evaluate if there will be any conflicts of interest.'],
   'history.referred': ['Were you referred to Acme by a current employee?'],
   'history.noncompete': ['Are you subject to any restrictive covenants (e.g., non-compete or non-solicitation agreements)?'],
   'availability.relocate': ['Are you willing to relocate to Austin, Texas for this job?'],
   'availability.onsite': ['Are you willing to work in the office 5-days a week?', 'Are you able to commute to Seattle, WA for an in-person internship?'],
-  'availability.over_18': ['Are you at least 18 years of age?'],
+  'availability.over_18': ['Are you at least 18 years of age?', 'Do you meet the minimum age requirement for unrestricted employment in the country for which you are applying?'],
   'education.enrolled': ['Are you currently a student?', 'Are you currently enrolled in a university or program and will return to the program upon completion of internship?'],
   'education.level': ['Which level of degree are you currently pursuing?', 'What is your current level of study?'],
   'education.completed': ['Highest Level of Education Obtained'],
@@ -67,7 +68,7 @@ const OPEN = {
   text: ['Why did you want to become an engineer in your respective discipline?', 'What year did you graduate high school?', 'Tell us about a project on GitHub you are proud of and describe your part in it.'],
   select: ['Are you currently enrolled at Northwest State University?',
     'Are you able to be onsite in San Carlos, CA from Feb 1st - Feb 5th, 2027?', 'How would you describe your current level of experience using AI tools?', 'Would you need to relocate to work regularly from this office?',
-    'If not 18 years old, can you furnish a state work permit?', 'Do you know any current or former employee of Acme?', 'Are you a member of any of these student groups?', 'What Acme sponsored conferences have you attended?'],
+    'If not 18 years old, can you furnish a state work permit?', 'Are you a member of any of these student groups?', 'What Acme sponsored conferences have you attended?'],
 };
 
 for (const [kind, cases] of [['text', CASES], ['select', CHOICES]]) {

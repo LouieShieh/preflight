@@ -160,3 +160,18 @@ test('a block that names a company keeps the entry for it', () => {
   assert.deepEqual(assign(jobs.slice(0, 1), [{ name: 'Bakery' }]), [0]);
   assert.deepEqual(assign([], [{}]), [null]);
 });
+
+test('a questionnaire about work authorization, contacts and messages', () => {
+  const YN = ['Select One', 'Yes', 'No'], ask = (label, options, more = {}, kind = options ? 'combobox' : 'textarea') =>
+    answer({ kind, label, options, required: true }, { profile: { ...profile, auth: { ...profile.auth, ...more.auth }, history: { ...profile.history, ...more.history } }, job: { company: 'Acme', location: 'Austin, United States of America' } });
+  const details = 'If the answer to the above question is No, please provide details regarding your requirement for work authorization.';
+  assert.deepEqual(ask('Do you have the unrestricted legal authorization to work in the country for which you are applying?', YN), { choice: 'No' });
+  assert.match(ask(details).ask, /no text about your work authorization/);
+  assert.deepEqual(ask(details, null, { auth: { details: 'F-1, CPT for the summer.' } }), { value: 'F-1, CPT for the summer.' });
+  // Nobody of the family works there, but that says nothing about friends
+  assert.match(ask('Do you know anyone that currently works for Acme?', YN, { history: { relatives: false } }).ask, /someone at Acme/);
+  assert.deepEqual(ask('Do you know anyone that currently works for Acme?', YN, { history: { relatives: true } }), { choice: 'Yes' });
+  const updates = 'How would you like to receive updates about your application? SMS only available in: Canada.', ways = ['Select One', 'Email only', 'Email & SMS'];
+  assert.deepEqual(ask(updates, ways, { history: { sms: false } }), { choice: 'Email only' });
+  assert.ok(ask(updates, ways, { history: { sms: undefined } }).ask);
+});

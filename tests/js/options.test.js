@@ -3,6 +3,14 @@ import test from 'node:test';
 
 import * as o from '../../extension/content/options.js';
 
+test('the way to be contacted', () => {
+  const options = ['Select One', 'Email only', 'Email & SMS (*I agree to receive text messages from Acme about my application)'];
+  assert.equal(o.pickChannel(options, false), options[1]);
+  assert.equal(o.pickChannel(options, true), options[2]);
+  assert.equal(o.pickChannel(['SMS', 'E-mail', 'Phone'], false), 'E-mail');
+  assert.equal(o.pickChannel(['SMS', 'Phone'], false), null);
+});
+
 const YES_NO = ['Select...', 'Yes', 'No'];
 
 test('plain and qualified yes and no', () => {
