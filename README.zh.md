@@ -5,6 +5,7 @@
 [English](README.md)
 
 <img src="docs/panel.png" width="380" alt="填完之后的侧边栏">
+<img src="docs/list.png" width="380" alt="侧边栏：职位的要求、以前的申请、清单里的下一个">
 
 ## 它会做什么
 
@@ -13,9 +14,12 @@
 - 上传简历。
 - 开放题和 cover letter 由 Claude 起草，只能用你写好的事实清单。信会存成 PDF 放进你的文件夹，并传到表单里。
 - 记住你的回答，同一个问题不会问第二次。
-- 保存申请记录，每份申请可以复制成一行，贴进你的表格。
+- 先读一遍职位描述，提醒你可能不符合的条件：国籍、安全许可、sponsor、毕业时间、年级。
+- 按清单一个接一个地申请。把任何带链接的内容贴进侧边栏，它会依次打开。
+- 可以读你自己的申请表格（只读，不会改），知道你投过哪些公司、在哪些网站已经有账号。
+- 保存申请记录和你当时交的答案，每份申请可以复制成一行，贴进你的表格。
 
-遇到人机验证、邮箱验证码、需要同意条款、看不懂的题目，它会停下来告诉你。到了 Submit 一定会停。
+遇到人机验证、邮箱验证码、需要同意条款、已经投过的职位、看不懂的题目，它会停下来告诉你。到了 Submit 一定会停。
 
 ## 答案从哪里来
 
@@ -50,6 +54,17 @@ claude auth login          # 只有起草功能才需要
 
 打开职位页面，打开侧边栏，点 **Start on …**。填写时让这个标签页保持可见，放在后台几分钟后 Chrome 会让它变得很慢。
 
+要连着申请几个职位，就把它们贴到 **Next on your list** 下面，点 **Open and start**。你在看别的标签页时，图标上会显示进度：
+`…` 是正在填，`!` 是需要你，`✓` 是填好了等你检查。
+
+也可以在终端里加：
+
+```sh
+./preflight queue add jobs.csv       # .md 或者一个链接也行；不写文件就读你粘贴的内容
+```
+
+想用你自己的表格，在 **Profile and settings** 里填上文件路径（.xlsx 或 .csv），再设定复制出来的那一行有哪些列。
+
 ## 隐私和安全
 
 - 资料、答案和申请记录都在 `~/Library/Application Support/Preflight`，只有你的用户能读。密码在钥匙串里。
@@ -61,7 +76,7 @@ claude auth login          # 只有起草功能才需要
 ## 局限
 
 - 用假资料在真实表单上试过（禁止发送）：Greenhouse、Lever、Ashby、Workable、Breezy、JazzHR、Recruitee、Jobvite、
-  Dayforce、BambooHR。Workday 要先有账号，只在仿制页面上测过。iCIMS、SuccessFactors、Taleo 没有测过。
+  Dayforce、BambooHR。真实的 Workday 网站试到了注册页，后面的部分要有账号，只在仿制页面上测过。iCIMS、SuccessFactors、Taleo 没有测过。
 - 不会绕过人机验证。SmartRecruiters 和 Rippling 经常在表单之前就有验证。
 - 有些网站不允许自动填写，用之前看一下它们的条款。提交前请通读，因为是用你的名字交出去的。
 - 自动建账号需要 macOS 钥匙串。
