@@ -13,6 +13,12 @@ test('plain and qualified yes and no', () => {
   assert.equal(o.yesNo(['None of the above', 'N/A'], false), null);
 });
 
+test('a name with a remark in brackets', () => {
+  assert.equal(o.pick(['SQL Server', 'SQL (Programming Language)', 'MySQL'], 'SQL'), 'SQL (Programming Language)');
+  assert.equal(o.pick(['C (Programming Language)', 'C++ (Programming Language)'], 'C++'), 'C++ (Programming Language)');
+  assert.equal(o.pick(['Bash (Unix Shell)', 'Bash (Video Game)'], 'Bash'), null, 'two of them');
+});
+
 test('declining', () => {
   for (const text of ['Decline To Self Identify', "I don't wish to answer", 'Prefer not to say', 'I do not want to answer', 'Choose not to disclose']) {
     assert.equal(o.decline(['Male', 'Female', text]), text);

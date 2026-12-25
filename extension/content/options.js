@@ -17,6 +17,9 @@ export function pick(options, ...wanted) {
   for (const text of wanted.flat().filter(Boolean).map(bare)) {
     const equal = list.find(([, have]) => have === text);
     if (equal) return equal[0];
+    // "SQL (Programming Language)" is SQL, even next to "SQL Server"
+    const named = list.filter(([option]) => bare(option.replace(/\s*\([^()]*\)\s*$/, '')) === text);
+    if (named.length === 1) return named[0][0];
     const starts = list.filter(([, have]) => have.startsWith(text + ' '));
     if (starts.length === 1) return starts[0][0];
     const inside = list.filter(([, have]) => ` ${have} `.includes(` ${text} `));
