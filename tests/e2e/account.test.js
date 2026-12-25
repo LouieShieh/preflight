@@ -59,6 +59,15 @@ describe('accounts', () => {
     assert.equal((await world.rest(page, ['ready'])).message, READY);
   });
 
+  test('presses a link that does nothing once, not for ever', { timeout: 40_000 }, async () => {
+    const page = await world.open(world.url('stuck.example.com', '/account?mode=stuck'));
+    await world.send({ type: 'call', method: 'account.save', params: { site: `stuck.example.com:${port()}`, email: 'ada@example.edu', password: 'by hand' } });
+    await world.start(page);
+    assert.match((await world.rest(page)).message, /pressed Sign in, but the page stayed as it was/);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    assert.equal(await page.evaluate('window.pressed'), 1);
+  });
+
   test('creates nothing when the user has turned that off', async () => {
     await world.send({ type: 'call', method: 'profile.set', params: { path: 'settings.create_accounts', value: false } });
     const page = await world.open(world.url('off.example.com', '/account'));

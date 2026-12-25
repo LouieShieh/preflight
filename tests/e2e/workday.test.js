@@ -23,8 +23,18 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   const page = await world.open(world.url('acme.wd5.myworkdayjobs.com', JOB));
   await world.start(page);
 
-  // Stops at the consent box, which only the user may tick
+  // Workday takes the press that creates the account only from a person
   let run = await world.rest(page, undefined, 45_000);
+  assert.equal(run.message, 'Everything is filled in and the password is saved. This site only accepts a click from a person here, so please press Create Account yourself. Preflight goes on after that.');
+  assert.ok(await page.evaluate('password.value.length >= 16 && password.value === verifyPassword.value'));
+  assert.match(JSON.stringify(await world.json('accounts.json')), /"pending"/);
+  assert.deepEqual(await page.evaluate('[window.ignored, window.header]'), [null, null], 'and Preflight does not try');
+  await page.click('[data-automation-id="click_filter"]');
+  await page.waitFor(() => !document.getElementById('verifyPassword'));
+
+  // Stops at the consent box, which only the user may tick
+  await page.waitFor(() => !!document.querySelector('#terms'), 45_000);
+  run = await world.rest(page, undefined, 45_000);
   assert.equal(run.message, 'One answer needs you. Then press Save and Continue.', JSON.stringify(run.items.filter(item => !['filled', 'skipped', 'kept'].includes(item.status)), null, 1));
   assert.equal(run.step.name, 'Voluntary Disclosures', JSON.stringify(run.items.filter(item => run.open.includes(item.id))));
   assert.deepEqual(run.open.map(id => run.items.find(item => item.id === id).label), ['Yes, I have read and consent to the terms and conditions']);
@@ -72,4 +82,47 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   await world.send({ type: 'page', tabId: page.tab, command: 'continue' });
   await page.waitFor(() => location.pathname.endsWith('/applyManually') && !!document.getElementById('first')?.value, 20_000);
   await world.send({ type: 'stop', tabId: page.tab });
+});
+
+test('signs in or up again where the user presses the button', { timeout: 60_000 }, async () => {
+  const FORM = `${JOB}/apply/applyManually`, layer = '[data-automation-id="click_filter"]', press = name => new RegExp(`please press ${name} yourself`);
+  const open = async (host, store, more = '') => {
+    const page = await world.open(world.url(host, FORM + more));
+    await page.evaluate(`localStorage.wd = '${JSON.stringify(store)}'`);
+    await page.goto(page.url);
+    await world.start(page);
+    return page;
+  };
+  const save = (host, password) => world.send({ type: 'call', method: 'account.save', params: { site: `${host}:${new URL(world.server.url).port}`, email: 'ada@example.edu', password } });
+
+  // A saved account: Preflight fills it in and leaves the press to the user
+  await save('beta.wd5.myworkdayjobs.com', 'Right-Password-1');
+  const known = await open('beta.wd5.myworkdayjobs.com', { mode: 'in', users: { 'ada@example.edu': 'Right-Password-1' } });
+  assert.match((await world.rest(known)).message, press('Sign In'));
+  await known.click(layer);
+  await known.waitFor(() => !!document.getElementById('first')?.value, 20_000);
+  await world.send({ type: 'stop', tabId: known.tab });
+
+  // A wrong password: the answer of the site is passed on, and nothing is tried again
+  await save('gamma.wd5.myworkdayjobs.com', 'Wrong-Password-1');
+  const wrong = await open('gamma.wd5.myworkdayjobs.com', { mode: 'in', users: { 'ada@example.edu': 'Right-Password-1' } });
+  assert.match((await world.rest(wrong)).message, press('Sign In'));
+  await wrong.click(layer);
+  const run = await world.app.waitFor(async tab => { const run = (await chrome.storage.session.get(`run:${tab}`))[`run:${tab}`]; return /did not accept/.test(run?.message) ? run : null; }, 15_000, wrong.tab);
+  assert.match(run.message, /did not accept the saved password .*is incorrect/);
+  await world.send({ type: 'stop', tabId: wrong.tab });
+
+  // Stopped before the user pressed Create Account: the next run fills in the same page again instead of signing in with an account that isn't there
+  const first = await open('delta.wd5.myworkdayjobs.com', { mode: 'up', users: {} });
+  assert.match((await world.rest(first)).message, press('Create Account'));
+  await world.send({ type: 'page', tabId: first.tab, command: 'continue' });
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  assert.match((await world.rest(first)).message, press('Create Account'));
+  await world.send({ type: 'stop', tabId: first.tab });
+  const second = await open('delta.wd5.myworkdayjobs.com', { mode: 'in', users: {} }, '?again');
+  assert.match((await world.rest(second)).message, press('Create Account'));
+  assert.equal(await second.evaluate('window.header ?? 0'), 0, 'the Sign In at the top of the site is left alone');
+  await second.click(layer);
+  await second.waitFor(() => !!document.getElementById('first')?.value, 20_000);
+  await world.send({ type: 'stop', tabId: second.tab });
 });

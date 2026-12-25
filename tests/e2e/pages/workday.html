@@ -1,7 +1,7 @@
 <!doctype html><html lang="en-US"><head><meta charset="utf-8"><title>Software Engineer Intern</title><style>
 body{font:15px sans-serif;max-width:760px;margin:20px auto} [role=listbox]{position:absolute;background:#fff;border:1px solid #888;max-height:200px;overflow:auto;padding:0;margin:0;list-style:none} [role=option]{padding:5px}
 .cover{position:relative;display:inline-block} .cover [data-automation-id=click_filter]{position:absolute;inset:0;opacity:.01} .modal{border:2px solid #555;padding:12px} .err{color:#b00}
-[data-automation-id=formField]{margin:12px 0} label{display:block} .bee{position:absolute;left:-9999px}</style></head><body><div id="root"></div>
+[data-automation-id=formField]{margin:12px 0} label{display:block} .bee{position:absolute;left:-9999px}</style></head><body><header><button type="button" data-automation-id="utilityButtonSignIn">Sign In</button></header><div id="root"></div>
 <script type="module">
 // Behaves like Workday: one page that redraws itself, buttons under a click filter, lists drawn at the end of the page, dates in pieces.
 const root = document.getElementById('root'), base = '/en-US/External/job/Austin-TX/Software-Engineer-Intern_R1';
@@ -71,7 +71,8 @@ document.addEventListener('click', event => {
   const t = event.target, b = t.closest('button, [role=button], input'), id = b?.dataset?.automationId;
   if (b?.getAttribute('aria-haspopup') === 'listbox') return void later(() => show(b, b.dataset.options.split('|'), v => { if (v === 'Select One') delete data[b.id]; else data[b.id] = v; b.textContent = v; b.value = v; }));
   if (id === 'searchBox') return void later(() => show(b, ['By Category', 'All'].slice(0, 0).concat(b.id === 'source' || b.id === 'phoneCode' ? b.dataset.options.split('|') : []), v => pickPrompt(b, v)));
-  if (id === 'click_filter') return account(b.dataset.for);
+  if (id === 'click_filter') { if (event.isTrusted) account(b.dataset.for); else window.ignored = (window.ignored ?? 0) + 1; return; }   // no error, nothing sent
+  if (id === 'utilityButtonSignIn') { window.header = (window.header ?? 0) + 1; return; }
   if (b?.dataset?.add) { blocks[b.dataset.add]++; return void later(draw); }
   if (/^(Google|LinkedIn)SignInButton$/.test(id)) window.strayed = id;
   if (id === 'SignInWithEmailButton') { store.mode = 'up'; return void later(draw); }

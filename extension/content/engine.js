@@ -1,6 +1,6 @@
 // Works through an application: read the page, answer, fill, check, go on. Stops at Submit and wherever only the user can decide.
 
-import { signIn, signUp } from './account.js';
+import { complaints, signIn, signUp } from './account.js';
 import { answer, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
@@ -14,6 +14,7 @@ import { plain } from './text.js';
 import { fill, like, readOptions } from './widgets.js';
 
 const CHOICE = ['select', 'combobox', 'radio', 'checkboxes', 'buttons'];
+const MAX_VISITS = 3;
 const OPTIONAL_EXTRA = /^(additional (information|comments?)|comments?|anything else|message|notes?|other)\b/i;
 const MAX_BLOCKS = 6;
 const PRIVATE = /\bssn\b|social security|birth|passport|licen[cs]e|bank|routing number|\bpin\b/i;
@@ -44,6 +45,7 @@ export class Engine {
     this.lists = new Map();
     this.stopped = false;
     this.nudge = false;
+    this.visits = new Map();   // how often Preflight has led itself to each page
   }
 
   // --- Life cycle -------------------------------------------------------------------------------------------------------------------
@@ -64,6 +66,15 @@ export class Engine {
         const fields = scan();
         const now = this.signature(fields);
         if (now === seen && !this.nudge) { await sleep(500); continue; }
+        // A page that brings Preflight back to where it was would keep it busy for ever, and jump around while the user reads
+        const visits = this.nudge ? (this.visits.get(now) ?? 0) + 1 : 0;
+        if (visits) this.visits.set(now, visits);
+        if (visits > MAX_VISITS) {
+          this.nudge = false;
+          seen = now;
+          this.say('needs_you', 'I am getting nowhere on this page. Do the next step yourself, and Preflight goes on after that.', { problem: 'stuck' });
+          continue;
+        }
         this.nudge = false;
         try { await this.step(fields); } catch (error) {
           if (this.stopped) break;
@@ -79,6 +90,7 @@ export class Engine {
   /** Look at the page again although nothing changed: the user pressed Continue. */
   continue() {
     this.nudge = true;
+    this.visits.clear();
     this.tries = { again: true, newHere: !!this.tries.asked };
     this.report({ tries: this.tries, leaving: true });   // the next page has to know it too
   }
@@ -91,7 +103,7 @@ export class Engine {
 
   signature(fields) {
     const kind = pageKind(fields), opener = kind === 'job' ? applyButton() : null;   // after Apply may come Apply without an account
-    return [location.pathname, this.stepName(), kind, opener ? buttonText(opener) : '', ...fields.map(field => field.key)].join('\n');
+    return [location.pathname, this.stepName(), kind, opener ? buttonText(opener) : '', ...fields.map(field => field.key), this.tries.handed ? complaints() : ''].join('\n');   // the answer to a button the user pressed for us
   }
 
   stepName() {

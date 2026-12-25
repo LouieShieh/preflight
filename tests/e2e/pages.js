@@ -55,6 +55,7 @@ const pages = {
     document.forms[0].onsubmit = e => { e.preventDefault(); localStorage.attempts = +(localStorage.attempts ?? 0) + 1; users[email.value] === password.value ? go('form') : go('in', 'Wrong email address or password.'); }; },
   up: () => { box.innerHTML = '<h1>Create your account</h1>' + error + '<form>' + fields + '<p><label for="again">Verify password</label><input id="again" type="password"></p><button>Create account</button></form><a href="#" id="other">Sign in</a>'; other.onclick = () => go('in');
     document.forms[0].onsubmit = e => { e.preventDefault(); if (users[email.value]) return go('up', 'An account with this email already exists.'); users[email.value] = password.value; localStorage.users = JSON.stringify(users); go(verify ? 'mail' : 'form'); }; },
+  stuck: () => { pages.up(); other.onclick = () => { window.pressed = (window.pressed ?? 0) + 1; }; },
   mail: () => { box.innerHTML = '<h1>Verify your email</h1><p>We sent you a verification code. Enter it to continue.</p><p><label for="code">Code</label><input id="code"></p><button id="ok">Confirm</button>'; ok.onclick = () => go('in'); },
   form: () => { box.innerHTML = '<h1>Apply</h1><form><p><label for="name">Full name *</label><input id="name" required></p><p><label for="phone">Phone *</label><input id="phone" required></p><button>Submit application</button></form>'; },
 }; pages[mode]();
