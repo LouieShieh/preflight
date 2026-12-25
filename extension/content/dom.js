@@ -36,9 +36,13 @@ export function shadowOf(element) {
   return element.shadowRoot ?? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(element) ?? null;
 }
 
+// What other extensions put into the page. Their buttons and boxes are not part of the application.
+const FOREIGN = '.simplify-jobs-shadow-root, [id^="simplify-"], grammarly-extension, grammarly-desktop-integration, grammarly-popups, com-1password-button, com-1password-menu, [data-lastpass-root]';
+
 /** Every element under root in reading order, including those inside shadow roots, but not the options of a <select>. */
 export function* walk(root) {
   for (const child of root.children ?? []) {
+    if (child.matches(FOREIGN)) continue;
     yield child;
     if (child.nodeName === 'SELECT' || child instanceof SVGElement) continue;   // a list of all universities has 3,000 entries
     const shadow = shadowOf(child);
@@ -98,7 +102,7 @@ export function textOf(element, { skip = () => false, stop = null } = {}) {
     if (node.nodeType === Node.TEXT_NODE) { text += node.nodeValue; return; }
     if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
     if (node.nodeType === Node.ELEMENT_NODE) {
-      if (NO_TEXT.has(node.nodeName.toUpperCase()) || skip(node)) return;
+      if (NO_TEXT.has(node.nodeName.toUpperCase()) || node.matches(FOREIGN) || skip(node)) return;
       const display = getComputedStyle(node).display;
       if (display === 'none') return;
       if (!INLINE.test(display) || node.nodeName === 'BR') text += '\n';
