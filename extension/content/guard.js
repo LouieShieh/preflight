@@ -62,20 +62,23 @@ export function noticeTyping() {
   }
 }
 
-/** Block form submissions that neither the user nor pressNext() started. Returns a function that ends it. */
-export function watch({ onSubmit, onBlocked, onTouch }) {
+/**
+ * Block form submissions that neither the user nor pressNext() started. Returns a function that ends it.
+ * signingIn(): this page is about an account, so what the user sends from it is not the application, even from a button called "Submit".
+ */
+export function watch({ onSubmit, onBlocked, onTouch, signingIn = () => false }) {
   released = false;
   const click = event => {
     if (!event.isTrusted || acting) return;
     byUser = Date.now();
     const target = event.composedPath()[0];
-    if (target instanceof Element && isFinal(target)) { released = true; onSubmit(); }
+    if (target instanceof Element && isFinal(target) && !signingIn()) { released = true; onSubmit(); }
     onTouch(event);
   };
   const typed = event => { if (event.isTrusted && !acting) { byUser = Date.now(); onTouch(event); } };
   const submit = event => {
     if (released || Date.now() < expected) return;
-    if (Date.now() - byUser < 3000) { released = true; onSubmit(); return; }
+    if (Date.now() - byUser < 3000) { if (!signingIn()) { released = true; onSubmit(); } return; }
     event.preventDefault();
     event.stopImmediatePropagation();
     onBlocked();

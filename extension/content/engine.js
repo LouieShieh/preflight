@@ -55,6 +55,7 @@ export class Engine {
       onSubmit: () => { this.phase = 'submitting'; this.report({ phase: 'submitting', message: 'You pressed Submit. Waiting for the site to confirm.' }); },
       onBlocked: () => this.say('needs_you', 'The page tried to submit by itself and Preflight stopped it. Press the button yourself if you want that.'),
       onTouch: event => this.touch(event),
+      signingIn: () => ['signin', 'signup'].includes(pageKind(scan())),
     });
     try {
       this.profile = await this.call('profile.get');
