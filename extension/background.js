@@ -61,7 +61,7 @@ async function resume(tabId) {
   const stuck = loads.length > 4;
   await change(tabId, run => run && { ...run, frameId: best.frameId, loads, ...(stuck && { active: false, phase: 'needs_you', message: 'This page keeps reloading itself, so I stopped. Fill it in yourself, or start again later.' }) });
   if (stuck) return;
-  await ask(tabId, best.frameId, 'start', { saved: { job: run.job, items: run.items, phase: run.phase, tries: run.tries } });
+  await ask(tabId, best.frameId, 'start', { resuming: true, saved: { job: run.job, items: run.items, phase: run.phase, tries: run.tries } });
 }
 
 const timers = new Map();

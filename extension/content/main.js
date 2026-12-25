@@ -35,7 +35,9 @@ const commands = {
     const fields = scan();
     return { fields: fields.length, kind: pageKind(fields), url: location.href, running: !!engine && !engine.stopped };
   },
-  start({ saved }) {
+  start({ saved, resuming }) {
+    // Start pressed while the page was still loading: the run it began and the one to be resumed are the same
+    if (resuming && engine && !engine.stopped) return;
     engine?.stop();
     engine = new Engine({ saved, late: Date.now() - loaded < 1500, report: reporter(), call: (method, params = {}) => send({ type: 'call', method, params }) });
     engine.start().catch(error => send({ type: 'report', patch: { phase: 'needs_you', message: `Preflight stopped: ${error.message}`, problem: error.code ?? 'error' } }));
