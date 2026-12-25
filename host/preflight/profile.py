@@ -135,6 +135,16 @@ def check(profile):
     return result
 
 
+# Blank ones cost a click on many forms. In the order of how often 660 real application forms asked for them.
+OFTEN_ASKED = ("education[0].gpa", "auth.needs_sponsorship_now", "availability.salary", "history.noncompete", "history.relatives",
+               "history.sms", "auth.status", "availability.travel", "history.convicted", "history.government")
+
+
+def often_asked(profile):
+    """The labels of blank fields that many forms ask for, so the user can settle them once."""
+    return [FIELDS[re.sub(r"\[\d+\]", "[]", path)]["label"] for path in OFTEN_ASKED if get(profile, path) in (None, "", [])]
+
+
 def missing(profile):
     """Fields almost every application asks for that are still blank."""
     wanted = ["name.first", "name.last", "contact.email", "contact.phone", "address.city", "address.state",

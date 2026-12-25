@@ -34,6 +34,15 @@ async function send(target, scan) {
 /** Note what was tried, also for the pages that follow. Repeated wrong passwords can lock an account, so there is no second try. */
 const tried = (run, what) => { run.tries = { ...run.tries, ...what }; run.report({ tries: run.tries, leaving: true }); };
 
+/** Why the user probably has an account here already, or ''. A second one would hide their earlier applications. */
+async function known(run, password) {
+  if (run.tries.newHere) return '';
+  if (password?.element.matches(':autofill') || password?.element.value) return 'Your browser knows a password for this site.';
+  const count = await run.call('account.known');
+  return count ? `You have applied through this site ${count === 1 ? 'once' : `${count} times`} before, so you probably have an account here.` : '';
+}
+const GO_ON = 'Sign in, and Preflight goes on after that. If you have no account, press Continue and I create one.';
+
 /** Deal with a sign-in page. Returns null when it is done, or {ask} with what the user has to do. */
 export async function signIn(run, scan) {
   const { call, settings } = run;
@@ -52,6 +61,11 @@ export async function signIn(run, scan) {
   // An account that was never confirmed may not exist after all
   if (saved?.state === 'active' || run.tries.signUp) {
     return { ask: `The site did not accept the saved password for ${saved?.email ?? 'this site'}${refusal ? ` ("${refusal}")` : ''}. Sign in or reset it, and Preflight goes on after that.` };
+  }
+  const reason = saved ? '' : await known(run, scan().find(field => field.kind === 'password'));
+  if (reason) {
+    tried(run, { asked: true });
+    return { ask: `${reason} ${settings.create_accounts ? GO_ON : 'Sign in, and Preflight goes on after that.'}` };
   }
   if (!settings.create_accounts) return { ask: 'Sign in or create an account. Preflight goes on after that.' };
   const link = button(TO_SIGN_UP);
@@ -72,9 +86,14 @@ export async function signUp(run, scan) {
   const { call, settings } = run;
   const saved = await call('account.find');
   if (run.tries.signUp && EXISTS.test(complaints())) return taken(run, saved);   // the site answered with a new page
-  if (saved && !run.tries.signIn) {
+  const reason = saved ? '' : await known(run);
+  if ((saved && !run.tries.signIn) || reason) {
     const link = button(TO_SIGN_IN);
     if (link) { pressNext(link); await until(() => scan().filter(field => field.kind === 'password').length === 1, 8000); return null; }
+  }
+  if (reason) {
+    tried(run, { asked: true });
+    return { ask: `${reason} ${settings.create_accounts ? GO_ON : 'Sign in, and Preflight goes on after that.'}` };
   }
   if (!settings.create_accounts) return { ask: 'Create an account or sign in. Preflight goes on after that.' };
   if (run.tries.signUp) return { ask: 'The site did not take the new account. Please finish this page yourself, and Preflight goes on after that.' };

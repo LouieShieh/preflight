@@ -86,8 +86,37 @@ class ServiceTest(Base):
         self.service.handle("profile.set", {"path": "settings.tracker_row", "value": "///; {company}"})
         item = self.service.handle("application.record", {"job": JOB, "state": "submitted"})
         self.assertEqual((item["row"], item["url"]), ("///\tAcme", "https://jobs.example/acme/1"))
-        self.assertEqual(self.service.handle("application.before", {"company": "acme", "url": JOB["url"]}), [])
-        self.assertEqual(len(self.service.handle("application.before", {"company": "acme", "url": "https://x.example/2"})), 1)
+        before = self.service.handle("application.before", {"job": JOB})
+        self.assertEqual((before["same"]["title"], before["company"], before["complete"]), ("Intern", [], False))
+        before = self.service.handle("application.before", {"job": {"company": "acme", "title": "Other", "url": "https://x.example/2"}})
+        self.assertEqual((before["same"], [item["title"] for item in before["company"]]), (None, ["Intern"]))
+
+    def test_your_own_tracker(self):
+        table = self.folder / "mine.csv"
+        table.write_text("Company,Title,URL,Applied\nAcme,Tester,https://acme.wd5.myworkdayjobs.com/en-US/S/userHome,2026-12-01\n"
+                         "Acme,Old,https://x.example/1,2026/11/01\nBolt,Noted,https://bolt.example/3,\n", encoding="utf-8")
+        for path, value in (("documents.tracker", str(table)), ("settings.tracker_dates", "yyyy/mm/dd"),
+                            ("settings.tracker_row", "{pay|///}; {released|///}; {company}; no. {nth} there")):
+            self.service.handle("profile.set", {"path": path, "value": value})
+        before = self.service.handle("application.before", {"job": {**JOB, "title": "tester"}})
+        self.assertEqual((before["same"]["applied"], [item["title"] for item in before["company"]], before["complete"]), ("2026-12-01", ["Old"], True))
+        self.assertEqual(self.service.handle("account.known", {"site": "acme.wd5.myworkdayjobs.com"}), 1)
+        self.assertEqual(self.service.handle("account.known", {"site": "bolt.example"}), 0)
+
+        added = self.service.handle("queue.add", {"text": "1. Acme — Tester\nhttps://jobs.example/acme/7\n2. Bolt — Noted\nhttps://bolt.example/3"})
+        self.assertEqual((added["found"], added["added"], [job["company"] for job in added["applied"]]), (2, 1, ["Acme"]))
+        job = {"url": "https://bolt.example/3", "company": "Bolt", "title": "Noted", "released": "2026-12-20", "pay": "$40/hr"}
+        self.assertEqual(self.service.handle("application.record", {"job": job, "state": "submitted"})["row"], "$40/hr\t2026/12/20\tBolt\tno. 1 there")
+        self.assertEqual(self.service.handle("queue.list", {}), [], "a submitted job leaves the list")
+        self.assertEqual(self.service.handle("application.record", {"job": JOB, "state": "submitted"})["row"], "///\t///\tAcme\tno. 3 there")
+
+    def test_answers_are_kept_with_the_application(self):
+        first, second = {"question": "Why us?", "answer": "Engines.", "source": "claude"}, {"question": "City", "answer": "London", "source": "profile"}
+        record = lambda state, answers=None: self.service.handle("application.record", {"job": JOB, "state": state, "answers": answers})
+        record("started")
+        record("ready", [first])
+        self.assertEqual(record("submitted", [{**first, "answer": "Steam."}, second])["answers"], [{**first, "answer": "Steam."}, second])
+        self.assertEqual(record("ready", [second])["answers"][0]["answer"], "Steam.", "what was sent stays as it was")
 
 
 class HostTest(unittest.TestCase):

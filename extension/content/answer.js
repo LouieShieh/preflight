@@ -201,7 +201,11 @@ function byKey(key, field, context) {
     case 'history.worked_here': return yesNo(inList(profile.experience, job.company) || get(key), field);
     case 'history.convicted': case 'history.noncompete': case 'history.government': case 'history.relatives':
       return yesNo(get(key), field);
-    case 'history.applied_before': return context.appliedBefore ? yesNo(true, field) : { ask: 'Preflight has no record of an earlier application here.' };
+    case 'history.applied_before': {
+      const { same, company = [], complete } = context.before ?? {};
+      if (same || company.length) return yesNo(true, field);
+      return complete ? yesNo(false, field) : { ask: 'Preflight has no record of an earlier application here.' };
+    }
     case 'history.referred': return { ask: 'Did someone refer you?' };
     case 'history.references': return field.required ? { ask: 'Preflight has no references of yours.' } : { skip: 'No references in your profile' };
     case 'history.referrer': return field.required ? { ask: 'Did someone refer you?' } : { skip: 'Only if someone referred you' };

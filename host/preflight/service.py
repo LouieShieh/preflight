@@ -5,12 +5,14 @@ import mimetypes
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
-from . import __version__, letters, profile
+from . import __version__, letters, profile, tracker
 from .answers import AnswerBank
 from .applications import Applications, tracker_row
 from .paths import data_dir
+from .queue import Queue, find_jobs
 from .store import JsonFile
 from .vault import Accounts, VaultError, system_vault
 from .writer import Assistant, ClaudeCode, ClaudeError
@@ -31,6 +33,7 @@ class Service:
         self.profile_file = JsonFile(self.folder / "profile.json", {})
         self.answers = AnswerBank(self.folder)
         self.applications = Applications(self.folder)
+        self.queue = Queue(self.folder)
         self._vault, self._claude = vault, claude
 
     # --- Dispatch ------------------------------------------------------------------------------------------------
@@ -44,7 +47,7 @@ class Service:
             return action(**params)
         except ClaudeError as error:
             raise ServiceError(f"claude_{error.code}", str(error)) from error
-        except (profile.ProfileError, letters.LetterError, VaultError) as error:
+        except (profile.ProfileError, letters.LetterError, VaultError, tracker.TrackerError) as error:
             raise ServiceError("invalid", str(error)) from error
 
     @property
@@ -138,6 +141,10 @@ class Service:
     def do_account_delete(self, site):
         self.accounts.delete(site)
 
+    def do_account_known(self, site):
+        """How often you applied through this site before Preflight, so that you probably have an account there."""
+        return tracker.hosts(self._tracker()).get(site.lower(), 0)
+
     def do_account_list(self):
         return self.accounts.list()
 
@@ -213,15 +220,53 @@ class Service:
 
     # --- Applications --------------------------------------------------------------------------------------------
 
-    def do_application_record(self, job, state):
-        item = self.applications.record(job, state)
-        return {**item, "row": tracker_row(item, self.profile["settings"]["tracker_row"])}
+    def _tracker(self):
+        path = self._document("tracker")
+        try:
+            return tracker.read(path) if path else []
+        except tracker.TrackerError:
+            return []  # a spreadsheet that is just being saved must not stop an application; `doctor` reports it
+
+    def _with_row(self, item):
+        settings, nth = self.profile["settings"], 1
+        if any("{nth" in column for column in settings["tracker_row"]):
+            sent = item.get("submitted") or date.today().isoformat()
+            nth += sum(other["applied"] <= sent for other in self.do_application_before(item)["company"])
+        return {**item, "row": tracker_row({**item, "nth": nth}, settings["tracker_row"], settings["tracker_dates"])}
+
+    def do_application_record(self, job, state, answers=None):
+        if state == "submitted":
+            self.queue.remove(job)
+        return self._with_row(self.applications.record(job, state, answers=answers))
 
     def do_application_list(self):
-        columns = self.profile["settings"]["tracker_row"]
-        return [{**item, "row": tracker_row(item, columns)} for item in self.applications.list()]
+        return [self._with_row(item) for item in self.applications.list()]
 
-    def do_application_before(self, company, url=""):
-        """Have you already applied to this company (not counting this posting)?"""
-        here = self.applications.find(url) if url else None
-        return [item for item in self.applications.to_company(company) if not here or item["url"] != here["url"]]
+    def do_application_before(self, job):
+        """What you sent earlier, by Preflight's log and your own tracker: {same: this very job or null, company: the
+        other jobs there, complete: whether the tracker would show it if there was anything}."""
+        sent, table = self._sent()
+        same = next((i for i in sent if tracker.same_posting(i, job)), None)
+        there = [i for i in sent if i is not same and tracker.same_company(i["company"], job.get("company"))]
+        return {"same": same, "company": sorted(there, key=lambda i: i["applied"], reverse=True), "complete": bool(table)}
+
+    def _sent(self):
+        """Everything you have sent, from the log and your tracker, and the tracker's part of it."""
+        sent = [{"company": i.get("company", ""), "title": i.get("title", ""), "url": i["url"], "applied": i["submitted"]}
+                for i in self.applications.list() if i["state"] == "submitted"]
+        table = self._tracker()
+        return sent + [i for i in table if not any(tracker.same_posting(i, other) for other in sent)], table
+
+    # --- What comes next -----------------------------------------------------------------------------------------
+
+    def do_queue_list(self):
+        return self.queue.list()
+
+    def do_queue_add(self, text):
+        """Take the job links out of a text. Jobs you have already applied to are left out and reported."""
+        jobs, (sent, _) = find_jobs(text), self._sent()
+        done = [job for job in jobs if any(tracker.same_posting(i, job) for i in sent)]
+        return {"found": len(jobs), "added": len(self.queue.add([job for job in jobs if job not in done])), "applied": done}
+
+    def do_queue_remove(self, url=None):
+        self.queue.remove({"url": url} if url else None)

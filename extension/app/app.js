@@ -157,16 +157,20 @@ const STATES = { started: 'Started', ready: 'Waiting for your Submit', submitted
 
 async function applicationsPage() {
   const items = await call('application.list');
-  const submitted = items.filter(item => item.state === 'submitted').map(item => item.row);
+  const submitted = items.filter(item => item.state === 'submitted'), latest = submitted[0]?.submitted;
+  const lastDay = submitted.filter(item => item.submitted === latest);
+  const rows = list => list.map(item => item.row).join('\n');
   const row = item => [
     item.company ?? '',
-    /^https?:/.test(item.url) ? h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.title || item.url) : item.title,
+    [/^https?:/.test(item.url) ? h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.title || item.url) : item.title,
+      item.answers?.length > 0 && h('details', h('summary.small', `${item.answers.length} answers`), h('dl', item.answers.map(({ question, answer, source }) => [h('dt.small.soft', source === 'claude' ? `${question} (Claude)` : question), h('dd', answer)])))],
     STATES[item.state] ?? item.state, item.submitted ?? item.updated,
     button('button.plain', 'Copy row', element => copy(item.row, element)),
   ];
   return h('div.stack', h('h1', 'Applications'),
-    h('p.soft', 'What Preflight worked on. A copied row can be pasted straight into your tracker spreadsheet; its columns are set in the profile under Behavior.'),
-    submitted.length > 1 && h('div.row', button('button', `Copy all ${submitted.length} submitted rows`, element => copy(submitted.join('\n'), element))),
+    h('p.soft', 'What Preflight worked on, with your answers to read again before an interview. A copied row can be pasted straight into your tracker spreadsheet; its columns are set in the profile under Behavior.'),
+    submitted.length > 1 && h('div.row', lastDay.length > 1 && lastDay.length < submitted.length && button('button', `Copy the ${lastDay.length} rows of ${latest}`, element => copy(rows(lastDay), element)),
+      button('button', `Copy all ${submitted.length} submitted rows`, element => copy(rows(submitted), element))),
     items.length ? table(['Company', 'Job', 'State', 'Date'], items.map(row)) : h('p', 'Nothing yet.'));
 }
 

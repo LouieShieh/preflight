@@ -6,7 +6,7 @@
 import { call } from './helper.js';
 
 const FOR_PAGES = new Set(['profile.get', 'answers.find', 'answers.save', 'claude.answer', 'letter.write', 'file.read', 'application.record', 'application.before']);
-const FOR_PAGES_OWN_SITE = new Set(['account.find', 'account.create', 'account.confirm', 'account.delete']);
+const FOR_PAGES_OWN_SITE = new Set(['account.find', 'account.known', 'account.create', 'account.confirm', 'account.delete']);
 const OWN = chrome.runtime.getURL('');
 
 // --- One run per tab, kept in memory-only storage so it survives page loads and worker restarts -------------------------------------------
@@ -22,10 +22,18 @@ function change(tabId, update) {
     const changed = update(run);
     if (changed === null) await chrome.storage.session.remove(name(tabId));
     else if (changed) await chrome.storage.session.set({ [name(tabId)]: changed });
+    if (changed !== undefined) badge(tabId, changed?.phase);
     return changed;
   });
   queue = result.catch(() => {});
   return result;
+}
+
+/** The toolbar button shows which tabs wait for the user. */
+const BADGES = { needs_you: ['!', '#b45309'], ready: ['✓', '#15803d'], done: ['', '#64748b'] };
+function badge(tabId, phase) {
+  const [text, color] = BADGES[phase] ?? [phase ? '…' : '', '#64748b'];
+  Promise.all([chrome.action.setBadgeText({ tabId, text }), chrome.action.setBadgeBackgroundColor({ tabId, color })]).catch(() => { /* the tab is gone */ });
 }
 
 const frames = new Map();   // tabId -> frame ids that have our content script. Rebuilt by the pages after a restart.
@@ -105,6 +113,15 @@ const actions = {
     }
     await change(tabId, () => null);
     throw Object.assign(new Error('Preflight can\'t read this page. Reload it and try again.'), { code: 'no_page' });
+  },
+
+  /** Open the next job of the list in a new tab and begin there. */
+  async open({ url }) {
+    if (!/^https?:/.test(url)) throw new Error('That is not a web address.');
+    const { id } = await chrome.tabs.create({ url });
+    for (let tries = 0; tries < 100 && (await chrome.tabs.get(id)).status !== 'complete'; tries++) await new Promise(resolve => setTimeout(resolve, 200));
+    await actions.start({ tabId: id });
+    return id;
   },
 
   async stop({ tabId }) {

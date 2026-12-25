@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import install, letters, profile
+from . import install, letters, profile, tracker
 from .service import Service, ServiceError
 
 
@@ -38,10 +38,17 @@ def cmd_doctor(args, service):
     line(pointer.exists(), "helper registered with the browser", "run: preflight install")
     blank = profile.missing(me)
     line(not blank, "profile has the basics", f"still blank: {', '.join(blank)}")
+    if blank := profile.often_asked(me):
+        print(f"  many forms also ask for: {'; '.join(blank)}")
     for name, label in (("resume", "résumé"), ("facts", "facts file"), ("cover_letters", "cover letter folder")):
         path = service._document(name)
         line(path and path.exists(), f"{label}{f': {path}' if path else ''}",
              f"not found; run: preflight set documents.{name} PATH")
+    if table := service._document("tracker"):
+        try:
+            line(True, f"tracker: {len(tracker.read(table))} applications in {table.name}")
+        except tracker.TrackerError as error:
+            line(False, f"tracker: {error}")
     line(importlib.util.find_spec("reportlab"), "can write PDF letters", "run: pip install reportlab")
     status = service.do_claude_status()
     line(status["installed"], "Claude Code installed", "see https://claude.com/claude-code")
@@ -77,6 +84,20 @@ def cmd_applications(args, service):
         print(f"{item['updated']}  {item['state']:9}  {item.get('company', '')[:26]:26}  {item.get('title', '')[:60]}")
 
 
+def cmd_queue(args, service):
+    if args.action == "add":
+        for source in args.source or ["-"]:
+            text = source if source.startswith("http") else sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8-sig")
+            result = service.do_queue_add(text)
+            print(f"{result['added']} added" + (f", {len(result['applied'])} left out because you already applied:" if result["applied"] else ""))
+            for job in result["applied"]:
+                print(f"  {job['company']}  {job['title'] or job['url']}")
+    elif args.action == "clear":
+        service.do_queue_remove()
+    for number, job in enumerate(service.do_queue_list(), 1):
+        print(f"{number:3}  {job['company'][:26]:26}  {job['title'][:50]:50}  {job['url']}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="preflight", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -92,6 +113,9 @@ def main(argv=None):
     command = commands.add_parser("letter", help="render an edited cover letter (.md) to PDF again")
     command.add_argument("file")
     commands.add_parser("applications", help="list the applications Preflight worked on")
+    command = commands.add_parser("queue", help="jobs to apply to next, taken from any file with links in it")
+    command.add_argument("action", nargs="?", choices=("list", "add", "clear"), default="list")
+    command.add_argument("source", nargs="*", help="a file, a link, or nothing to read from standard input")
     args = parser.parse_args(argv)
     try:
         return globals()[f"cmd_{args.command}"](args, Service())

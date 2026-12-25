@@ -28,3 +28,5 @@ th, td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical
 td.act { white-space: nowrap; text-align: right; padding-right: 0; }
 .scroll { overflow-x: auto; }
 @media (max-width: 720px) { .profile { grid-template-columns: 1fr; } .contents { display: none; } .fields { grid-template-columns: 1fr; } }
+dl { margin: 6px 0 0; display: grid; gap: 2px; max-width: 70ch; }
+dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }

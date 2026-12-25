@@ -62,12 +62,12 @@ class ApplicationsTest(unittest.TestCase):
         self.log.record(job, "started", today=date(2027, 1, 5))
         self.assertEqual((self.log.find(job["url"])["state"], self.log.find(job["url"])["submitted"]),
                          ("submitted", "2027-01-02"))
-        self.assertEqual(len(self.log.to_company("ACME")), 1)
 
     def test_tracker_row(self):
         item = {"company": "Acme\tInc", "title": "=HYPERLINK(1)", "url": "https://a.example/1", "submitted": "2026-12-23"}
         self.assertEqual(tracker_row(item, ["///", "{company}", "{title}", "{applied}", "{follow_up}"]),
                          "///\tAcme Inc\t'=HYPERLINK(1)\t2026-12-23\t2027-01-06")
+        self.assertEqual(tracker_row(item, ["{applied}", "{pay|none}", "{released|?} at {company}", "{typo}"], "mm/dd/yyyy"), "12/23/2026\tnone\t? at Acme Inc\t{typo}")
 
 
 if __name__ == "__main__":

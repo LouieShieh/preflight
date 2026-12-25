@@ -2,6 +2,7 @@
 
 import { signIn, signUp } from './account.js';
 import { answer, mayAskClaude } from './answer.js';
+import { notices } from './eligibility.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
 import { readJob } from './job.js';
@@ -15,6 +16,7 @@ import { fill, like, readOptions } from './widgets.js';
 const CHOICE = ['select', 'combobox', 'radio', 'checkboxes', 'buttons'];
 const OPTIONAL_EXTRA = /^(additional (information|comments?)|comments?|anything else|message|notes?|other)\b/i;
 const MAX_BLOCKS = 6;
+const PRIVATE = /\bssn\b|social security|birth|passport|licen[cs]e|bank|routing number|\bpin\b/i;
 const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
 
 const ours = new WeakMap();   // field -> what an earlier run on this page put there
@@ -64,7 +66,11 @@ export class Engine {
   stop() { this.stopped = true; }
 
   /** Look at the page again although nothing changed: the user pressed Continue. */
-  continue() { this.nudge = true; this.tries = {}; }
+  continue() {
+    this.nudge = true;
+    this.tries = { again: true, newHere: !!this.tries.asked };
+    this.report({ tries: this.tries, leaving: true });   // the next page has to know it too
+  }
 
   say(phase, message, more = {}) {
     if (this.phase === 'submitting' && !['done', 'submitting'].includes(phase)) return;
@@ -113,7 +119,7 @@ export class Engine {
     const kind = pageKind(fields);
     if (kind === 'done') {
       const state = this.phase === 'submitting' ? 'submitted' : null;
-      const record = state ? await this.call('application.record', { job: this.brief(), state }) : null;
+      const record = state ? await this.call('application.record', { job: this.brief(), state, answers: this.log() }) : null;
       this.say('done', state ? 'Submitted and written to your log.' : 'This page says the application is complete.', { row: record?.row });
       this.stop();
       return;
@@ -128,11 +134,24 @@ export class Engine {
       return;
     }
     this.job = await readJob(this.job);
+    if (['job', 'form'].includes(kind) && await this.lookFirst()) return;
     if (kind === 'job') return this.openForm();
     if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
-    if (this.tries.signIn || this.tries.signUp) { await this.call('account.confirm').catch(() => {}); this.tries = {}; this.report({ tries: {} }); }
+    if (this.tries.signIn || this.tries.signUp) { await this.call('account.confirm').catch(() => {}); this.tries = { again: this.tries.again }; this.report({ tries: this.tries }); }
     await this.fillPage();
     if (!this.stopped) await this.advance();
+  }
+
+  /** Before anything is filled in: did the user apply to this already, and does the posting rule them out? True to wait. */
+  async lookFirst() {
+    if (this.before) return false;
+    this.before = await this.call('application.before', { job: this.brief() });
+    const { same, company } = this.before;
+    this.report({ notices: notices(this.job.text, this.profile), before: company.slice(0, 5) });
+    if (!same || this.tries.again) return false;
+    this.before = null;
+    this.say('needs_you', `You already applied to this job${same.applied ? ` on ${same.applied}` : ''}. Press Continue to fill it in anyway.`, { open: [] });
+    return true;
   }
 
   async openForm() {
@@ -152,6 +171,14 @@ export class Engine {
 
   brief() { const { text, ...rest } = this.job; return rest; }
 
+  /** What was answered, to read again before an interview. Voluntary and personal questions are not kept. */
+  log() {
+    return [...this.items.values()]
+      .filter(({ status, kind, value }) => ['filled', 'yours', 'kept'].includes(status) && value && !['password', 'file'].includes(kind))
+      .filter(item => !/^(eeo|consent)\b/.test(classify(item) ?? '') && !PRIVATE.test(item.label))
+      .map(({ label, value, source }) => ({ question: label, answer: value, source: source ?? 'you' }));
+  }
+
   // --- Filling -------------------------------------------------------------------------------------------------------------------------------
 
   async fillPage() {
@@ -159,7 +186,6 @@ export class Engine {
     if (!this.recorded) {
       this.recorded = true;
       await this.call('application.record', { job: this.brief(), state: 'started' });
-      this.before = await this.call('application.before', { company: this.job.company, url: this.job.url });
     }
     await this.addBlocks();
     // Answers can reveal more questions, so read the page again until nothing new shows up
@@ -213,7 +239,7 @@ export class Engine {
     }
   }
 
-  context() { return { profile: this.profile, job: this.job, today: today(), appliedBefore: !!this.before?.length, wholeAddress: this.wholeAddress }; }
+  context() { return { profile: this.profile, job: this.job, today: today(), before: this.before, wholeAddress: this.wholeAddress }; }
 
   /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
   async decide(field, saved) {
@@ -386,7 +412,7 @@ export class Engine {
     if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
     if (next.final && ![...this.items.values()].some(item => item.status !== 'skipped')) return this.say('needs_you', `I see no questions here. If ${next.text} opens the form, press it, and Preflight fills it in.`, { opening: true });
     if (next.final) {
-      await this.call('application.record', { job: this.brief(), state: 'ready' });
+      await this.call('application.record', { job: this.brief(), state: 'ready', answers: this.log() });
       next.button.scrollIntoView({ block: 'center' });
       return this.say('ready', `Everything is filled in. Read it once more, then press ${next.text}.`, { open: [] });
     }

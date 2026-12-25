@@ -1,6 +1,7 @@
 // Which job is this? Company, title, place and the text of the posting, for the answers and the cover letter.
 
 import { oneLine, textOf, visible } from './dom.js';
+import { payIn } from './pay.js';
 
 const LIMIT = 20_000;
 const NOT_THE_POSTING = 'form, fieldset, label, button, nav, header, footer, aside, iframe, [role="form"], [role="navigation"]';   // Claude gets this text, so no questions about visas etc.
@@ -12,6 +13,24 @@ const strip = html => {
 const titleCase = text => text.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
 const first = (root, ...selectors) => { for (const selector of selectors) { const found = [...root.querySelectorAll(selector)].find(item => root !== document || item.nodeName === 'META' || visible(item)); const text = found && oneLine(found.content ?? textOf(found)); if (text) return text; } return ''; };
 
+const day = text => /^\d{4}-\d\d-\d\d/.exec(text ?? '')?.[0] ?? '';
+
+/** Greenhouse shows no date, but has it in the data its page is built from. */
+function published() {
+  for (const script of document.scripts) {
+    const found = /\\?"published_at\\?":\s*\\?"(\d{4}-\d\d-\d\d)/.exec(script.src ? '' : script.textContent);
+    if (found) return found[1];
+  }
+  return '';
+}
+
+/** schema.org's salary as text, for payIn(). */
+function salary(base) {
+  const { value = base?.value ?? {}, currency = 'USD' } = base ?? {};
+  const from = Number(value.minValue ?? value.value ?? value), to = Number(value.maxValue);
+  return currency === 'USD' && from > 0 ? `$${from}${to > from ? `-${to}` : ''} per ${value.unitText ?? ''}` : '';
+}
+
 /** schema.org JobPosting, which most job pages carry for search engines. */
 export function fromLinkedData(root) {
   for (const script of root.querySelectorAll('script[type="application/ld+json"]')) {
@@ -20,7 +39,7 @@ export function fromLinkedData(root) {
     const posting = [data, data?.['@graph']].flat(2).find(item => item?.['@type'] === 'JobPosting');
     if (!posting) continue;
     const places = [posting.jobLocation].flat().filter(Boolean).map(({ address = {} }) => [address.addressLocality, address.addressRegion, address.addressCountry?.name ?? address.addressCountry].filter(Boolean).join(', '));
-    return { company: oneLine(posting.hiringOrganization?.name), title: oneLine(posting.title), location: [...new Set(places)].join('; '), text: strip(posting.description) };
+    return { company: oneLine(posting.hiringOrganization?.name), title: oneLine(posting.title), location: [...new Set(places)].join('; '), text: strip(posting.description), released: day(posting.datePosted), pay: payIn(salary(posting.baseSalary)) };
   }
   return null;
 }
@@ -39,11 +58,11 @@ const SITES = [
     const tenant = match[1] ?? location.hostname.split('.')[0];
     const reply = await fetch(`/wday/cxs/${tenant}/${match[2]}/job/${match[3]}`, { headers: { accept: 'application/json' } });
     const { jobPostingInfo: job, hiringOrganization } = await reply.json();
-    return { company: oneLine(hiringOrganization?.name?.replace(/^\d+\s+/, '')) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '), text: strip(job.jobDescription) };
+    return { company: oneLine(hiringOrganization?.name?.replace(/^\d+\s+/, '')) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '), text: strip(job.jobDescription), released: day(job.startDate) };
   } },
   { ats: 'Greenhouse', host: /greenhouse\.io$/, read() {
     const about = /^Job Application for (.+) at (.+)$/.exec(oneLine(document.title));
-    return { company: about?.[2] ?? titleCase(new URLSearchParams(location.search).get('for') ?? location.pathname.split('/')[1]), title: about?.[1] ?? first(document, 'h1'), location: first(document, '.job__location', '.location'), text: first(document, '.job__description', '#content') };
+    return { company: about?.[2] ?? titleCase(new URLSearchParams(location.search).get('for') ?? location.pathname.split('/')[1]), title: about?.[1] ?? first(document, 'h1'), location: first(document, '.job__location', '.location'), text: first(document, '.job__description', '#content'), released: published() };
   } },
   { ats: 'Lever', host: /lever\.co$/, async read() {
     const posting = /\/apply\/?$/.test(location.pathname) ? await page(location.pathname.replace(/\/apply\/?$/, '')) : document;
@@ -80,8 +99,9 @@ export async function readJob(known = {}) {
     url: location.href, ats: site?.ats ?? location.hostname.replace(/^www\./, ''),
     company: found.company || first(document, 'meta[property="og:site_name"]') || titleCase(guess),
     title: found.title || first(document, 'h1', 'meta[property="og:title"]') || oneLine(document.title), location: found.location ?? '',
-    text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body, { skip: node => node.matches(NOT_THE_POSTING) })).slice(0, LIMIT),
+    text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body, { skip: node => node.matches(NOT_THE_POSTING) })).slice(0, LIMIT), released: found.released ?? '', pay: found.pay ?? '',
   };
+  job.pay ||= payIn(job.text);
   // Later steps know less than the first page did, so earlier findings win unless they were empty
   return { ...job, ...Object.fromEntries(Object.entries(known).filter(([, value]) => value)), text: (known.text?.length ?? 0) > 400 ? known.text : job.text };
 }
