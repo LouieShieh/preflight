@@ -3,7 +3,7 @@
 // A page can only use the few helper methods below, only while the user has a run going in that tab, and it only ever gets
 // the password of the site it is on.
 
-import { call } from './helper.js';
+import { askOnce, call } from './helper.js';
 
 const FOR_PAGES = new Set(['profile.get', 'answers.find', 'answers.save', 'claude.answer', 'letter.write', 'file.read', 'application.record', 'application.before']);
 const FOR_PAGES_OWN_SITE = new Set(['account.find', 'account.known', 'account.guess', 'account.refuse', 'account.refused', 'account.create', 'account.sent', 'account.confirm', 'account.delete']);
@@ -71,6 +71,33 @@ function resumeSoon(tabId) {
   timers.set(tabId, setTimeout(() => { timers.delete(tabId); resume(tabId).catch(() => {}); }, 350));
 }
 
+// --- New code on the disk ----------------------------------------------------------------------------------------------------------------
+
+/** What Chrome loaded. A reload empties the session storage, so what is in there was written right after the last one. */
+async function loadedCode() {
+  const { code } = await chrome.storage.session.get('code');
+  if (code) return code;
+  const now = await askOnce('code');
+  await chrome.storage.session.set({ code: now });
+  return now;
+}
+
+/** Is there newer code that could be loaded now? Not during a run: a reload would end it. */
+async function outdated() {
+  const [loaded, now, kept] = await Promise.all([loadedCode(), askOnce('code'), chrome.storage.session.get()]);
+  return loaded !== now && !Object.values(kept).some(run => run?.active);
+}
+
+let looking = null;
+/** Chrome runs the old code until someone reloads the extension, so Preflight does that itself while nobody is looking at it. */
+function renew() {
+  looking ??= (async () => {
+    if (await outdated() && !(await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL', 'TAB'] })).length) chrome.runtime.reload();
+  })().catch(() => { /* no helper, nothing to compare */ }).finally(() => { looking = null; });
+}
+
+loadedCode().catch(() => {});
+
 // --- Requests ----------------------------------------------------------------------------------------------------------------------------------
 
 async function fromPage(message, sender) {
@@ -79,6 +106,7 @@ async function fromPage(message, sender) {
   if (message.type === 'ready') {
     frames.set(tabId, (frames.get(tabId) ?? new Set()).add(sender.frameId));
     resumeSoon(tabId);
+    renew();
     return null;
   }
   const run = await read(tabId);
@@ -94,6 +122,7 @@ async function fromPage(message, sender) {
 
 const actions = {
   call: ({ method, params }) => call(method, params),
+  outdated: () => outdated().catch(() => false),
 
   /** Begin in a tab. The panel has already asked for permission if the site is not on the built-in list. */
   async start({ tabId }) {

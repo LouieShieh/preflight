@@ -124,6 +124,22 @@ class ServiceTest(Base):
         self.assertEqual(record("ready", [second])["answers"][0]["answer"], "Steam.", "what was sent stays as it was")
 
 
+class CodeTest(Base):
+    def test_the_code_changes_with_any_file_of_the_extension(self):
+        extension = self.folder / "extension"
+        (extension / "content").mkdir(parents=True)
+        (extension / "content" / "a.js").write_text("one")
+        with mock.patch.dict(os.environ, {"PREFLIGHT_EXTENSION": str(extension)}):
+            codes = [self.service.handle("code", {})]
+            (extension / ".DS_Store").write_text("the Finder was here")
+            self.assertEqual(self.service.handle("code", {}), codes[0])
+            (extension / "content" / "a.js").write_text("two")
+            codes.append(self.service.handle("code", {}))
+            (extension / "content" / "a.js").rename(extension / "content" / "b.js")
+            codes.append(self.service.handle("code", {}))
+        self.assertEqual(len(set(codes)), 3)
+
+
 class HostTest(unittest.TestCase):
     def test_the_real_program_over_pipes(self):
         with tempfile.TemporaryDirectory() as folder:

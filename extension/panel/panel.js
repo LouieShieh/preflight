@@ -5,7 +5,7 @@ import { button, call, copy, h, send } from '../ui/dom.js';
 const view = document.getElementById('view');
 document.getElementById('settings').onclick = () => chrome.runtime.openOptionsPage();
 
-let tab = null, run = null, problem = null, jobs = [];
+let tab = null, run = null, problem = null, jobs = [], fresh = false;
 const drafts = new Map();   // what the user is typing survives a redraw
 
 const page = (command, params) => send('page', { tabId: tab.id, command, params });
@@ -78,10 +78,25 @@ function nextUp() {
     h('details', { id: 'add-jobs' }, h('summary', 'Add jobs to your list'), h('div.stack', box, h('div.row', button('button', 'Add', addJobs)), addJobs.note && h('p.small', { role: 'status' }, addJobs.note))));
 }
 
+// --- New code on the disk ------------------------------------------------------------------------------------------------------------------
+
+/** Chrome reads this page from the disk each time it opens, but not the worker. One that can't answer is older than this page. */
+async function outdated() {
+  if (Object.values(await chrome.storage.session.get()).some(run => run?.active)) return false;
+  return await send('outdated').catch(() => undefined) ?? true;
+}
+
+function update() {
+  draw = () => {};   // nothing may replace this message any more
+  view.replaceChildren(h('h1', 'Loading the new version'), h('p', 'This panel closes in a moment. Press the Preflight button in the toolbar to open it again.'));
+  setTimeout(() => chrome.runtime.reload(), 1800);
+}
+
 function idle() {
   const here = /^https?:/.test(tab?.url ?? '') && host(tab.url);
   return [
     h('h1', 'Ready when you are'), h('p.soft', 'Open a job posting or its application form. Preflight fills it in and stops before Submit.'),
+    fresh && h('section.notice.stack', h('p', 'There is a new version of Preflight.'), h('div.row', button('button', 'Load it now', update))),
     problem && setup(problem), h('div.row', button(`button${jobs.length && !here ? '' : '.main'}`, here ? `Start on ${here}` : 'Start on this page', start)),
     nextUp(),
   ];
@@ -190,7 +205,7 @@ const fixed = Number(new URLSearchParams(location.search).get('tab'));   // pane
 async function refresh() {
   [tab] = fixed ? [await chrome.tabs.get(fixed)] : await chrome.tabs.query({ active: true, currentWindow: true });
   run = tab ? (await chrome.storage.session.get(`run:${tab.id}`))[`run:${tab.id}`] ?? null : null;
-  await loadJobs();
+  [fresh] = await Promise.all([!run && outdated(), loadJobs()]);
   draw();
 }
 
@@ -200,4 +215,4 @@ chrome.storage.session.onChanged.addListener(changes => {
 });
 chrome.tabs.onActivated.addListener(() => { drafts.clear(); problem = null; refresh(); });
 chrome.tabs.onUpdated.addListener((id, change) => { if (id === tab?.id && (change.url || change.status === 'complete')) refresh(); });
-refresh();
+refresh().then(() => { if (fresh) update(); });

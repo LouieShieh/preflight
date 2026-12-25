@@ -48,7 +48,13 @@ export async function launch({ extension = false, hosts = [], env = {} } = {}) {
     manifest.host_permissions.push(...hosts);
     manifest.content_scripts[0].matches.push(...hosts);
     await writeFile(file, JSON.stringify(manifest));
+    // As in a real browser. Without developer mode, an extension that reloads itself does not come back
+    const { targetId } = await send('Target.createTarget', { url: 'chrome://extensions/' });
+    const page = await attach(targetId);
+    await page.waitFor('!!globalThis.chrome?.developerPrivate && document.readyState === "complete"');
+    await page.evaluate('new Promise(done => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, () => done(null)))');
     ({ id: extensionId } = await send('Extensions.loadUnpacked', { path: copy }));
+    await page.close();
     // It opens its settings once after the installation. Later that would push the page under test into the background, where Chrome slows it down
     for (let tries = 0; tries < 60 && !(await send('Target.getTargets')).targetInfos.some(target => target.type === 'page' && target.url.startsWith(`chrome-extension://${extensionId}/`)); tries++) await new Promise(resolve => setTimeout(resolve, 50));
   }

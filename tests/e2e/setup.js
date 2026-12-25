@@ -32,7 +32,7 @@ export async function install({ settings = {}, claude = '', routes = {} } = {}) 
   await writeFile(path.join(documents, 'facts.md'), '- Measured 40 engine logs and found the slow gear.\n- Wrote a program for Bernoulli numbers.\n');
   await writeFile(path.join(home, 'profile.json'), JSON.stringify({ ...PROFILE, settings,
     documents: { resume: path.join(documents, 'Ada_Resume.pdf'), facts: path.join(documents, 'facts.md'), cover_letters: letters } }));
-  const environment = { PREFLIGHT_HOME: home, PREFLIGHT_TEST_VAULT: path.join(home, 'vault.json'), PREFLIGHT_CLAUDE: path.join(ROOT, 'tests/py/fake_claude.py'), FAKE_CLAUDE: claude, FAKE_CLAUDE_LOG: path.join(home, 'claude.log') };
+  const environment = { PREFLIGHT_HOME: home, PREFLIGHT_TEST_VAULT: path.join(home, 'vault.json'), PREFLIGHT_CLAUDE: path.join(ROOT, 'tests/py/fake_claude.py'), PREFLIGHT_EXTENSION: path.join(chrome.folder, 'extension'), FAKE_CLAUDE: claude, FAKE_CLAUDE_LOG: path.join(home, 'claude.log') };
   execFileSync(process.env.PYTHON ?? 'python3', ['-c', 'import json, sys; from preflight import install; install.install(user_data=sys.argv[1], environment=json.loads(sys.argv[2]))',
     path.join(chrome.folder, 'profile'), JSON.stringify(environment)], { env: { ...process.env, PYTHONPATH: path.join(ROOT, 'host'), PREFLIGHT_HOME: home, PYTHONDONTWRITEBYTECODE: '1' } });
 

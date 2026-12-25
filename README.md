@@ -73,6 +73,9 @@ slows pages down after a few minutes in the background.
 For several jobs, paste them under **Next on your list** and press **Open and start**. While Preflight works in a tab you are
 not looking at, its icon shows `…`, then `!` when it needs you or `✓` when the form is ready to read.
 
+After a `git pull` there is nothing to reload by hand. Preflight notices new code on the disk and loads it when you next open
+a job page or its panel, but never while an application is in progress.
+
 From a terminal:
 
 ```sh

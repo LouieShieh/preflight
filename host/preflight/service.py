@@ -2,13 +2,14 @@
 
 import base64
 import mimetypes
+import os
 import re
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
 
-from . import __version__, letters, profile, tracker
+from . import __version__, install, letters, profile, tracker
 from .answers import AnswerBank
 from .applications import Applications, tracker_row
 from .paths import data_dir
@@ -75,6 +76,10 @@ class Service:
 
     def do_hello(self):
         return {"version": __version__, "folder": str(self.folder), "missing": profile.missing(self.profile)}
+
+    def do_code(self):
+        """Which code of the extension is on the disk. Chrome may still be running an older one."""
+        return install.extension_code(os.environ.get("PREFLIGHT_EXTENSION"))
 
     def do_schema_get(self):
         return profile.SCHEMA

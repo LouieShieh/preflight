@@ -22,6 +22,16 @@ def extension_id(manifest=None):
     return "".join(chr(ord("a") + int(c, 16)) for c in digest)
 
 
+def extension_code(folder=None):
+    """A short text that changes with any file of the extension on the disk."""
+    folder, found = Path(folder or EXTENSION), hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder).as_posix()
+        if path.is_file() and not any(part.startswith(".") for part in name.split("/")):
+            found.update(f"{name}\0{path.stat().st_size}\0".encode() + path.read_bytes())
+    return found.hexdigest()[:16]
+
+
 def hosts_folder(browser="chrome", user_data=None):
     if user_data:
         return Path(user_data) / "NativeMessagingHosts"

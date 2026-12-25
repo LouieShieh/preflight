@@ -39,3 +39,11 @@ export function call(method, params = {}) {
     port.postMessage({ id, method, params });
   });
 }
+
+/** One question without leaving the helper running afterwards. */
+export async function askOnce(method, params = {}) {
+  if (port) return call(method, params);
+  const { result, error } = await chrome.runtime.sendNativeMessage(HOST, { id: 0, method, params });
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return result;
+}
