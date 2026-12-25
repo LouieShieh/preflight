@@ -9,6 +9,8 @@ const wrap = (title, body) => `<!doctype html><html lang="en"><head><meta charse
 const input = (id, label, required = true) => `<p><label for="${id}">${label}${required ? ' *' : ''}</label><br><input id="${id}" ${required ? 'required' : ''}></p>`;
 const greenhouse = () => readFile(path.join(ROOT, 'tests/e2e/pages/greenhouse.html'), 'utf8');
 
+const posting = (title, text) => `<script type="application/ld+json">{"@type":"JobPosting","title":"${title}","hiringOrganization":{"name":"Acme, Inc."},"datePosted":"2026-12-20T08:00:00Z","description":"${text}"}</script><h1>${title}</h1><p>${text}</p>`;
+
 export const routes = {
   '/greenhouse.html': greenhouse,
   '/odd.html': () => readFile(path.join(ROOT, 'tests/e2e/pages/odd.html'), 'utf8'),
@@ -28,11 +30,18 @@ export const routes = {
     const guest = () => { box.innerHTML = '<h1>Apply</h1><p>Step 1 of 2</p><form onsubmit="event.preventDefault(); last()">${input('email', 'Email')}<label><i role="checkbox" tabindex="0">&#9633;</i> <input type="checkbox" id="news"> Send me the newsletter</label><footer><button>Next</button></footer></form>'; };
     const last = () => { box.innerHTML = '<h1>Apply</h1><p>Step 2 of 2</p><form>${input('name', 'Full name')}<button>Submit</button></form>'; };</script>`),
   // The button that opens the form is already called Submit Application
-  '/cover': () => wrap('Intern at Acme', `<h1>Intern</h1><p>Sort parcels.</p><div id="box"><button onclick="window.pressed = 1; box.innerHTML = document.getElementById('form').innerHTML">Submit Application</button></div><template id="form"><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit Application</button></form></template>`),
+  '/cover': () => wrap('Packer at Acme', `<h1>Packer</h1><p>Sort parcels.</p><div id="box"><button onclick="window.pressed = 1; box.innerHTML = document.getElementById('form').innerHTML">Submit Application</button></div><template id="form"><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit Application</button></form></template>`),
   '/account': () => wrap('Careers', account),
   '/restless': () => wrap('Apply', `<form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit</button></form><script>document.getElementById('email').onchange = () => location.reload();</script>`),
-  '/circle': () => wrap('Intern at Acme', '<h1>Intern</h1><p>Sort parcels.</p><a href="/circle/apply">Apply now</a>'),
+  '/circle': () => wrap('Driver at Acme', '<h1>Driver</h1><p>Sort parcels.</p><a href="/circle/apply">Apply now</a>'),
   '/circle/apply': () => '<script>location.replace("/circle")</script>',
+  '/strict': () => wrap('Apply', `${posting('Weigher', 'Pays $40 to $55 an hour. We do not sponsor work visas for this role. You graduate between December 2026 and June 2027.')}
+    <form>${input('name', 'Full name')}<p>Have you applied to Acme before? *</p><label><input type="radio" name="before" required> Yes</label><label><input type="radio" name="before"> No</label>
+    <p><label for="sex">Gender</label><select id="sex"><option></option><option>Female</option><option>Male</option><option>Decline to state</option></select></p><button>Submit</button></form>`),
+  '/sorter': () => wrap('Apply', `${posting('Sorter', 'Sort parcels.')}<form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit</button></form>`),
+  // Another extension has put its panel into the page, with a form and a button of its own
+  '/crowded': () => wrap('Apply', `<form>${input('name', 'Full name')}<div class="simplify-jobs-shadow-root"></div>${input('email', 'Email')}<button>Submit</button></form><script>
+    document.querySelector('.simplify-jobs-shadow-root').attachShadow({ mode: 'open' }).innerHTML = '<label>Resume name <input required></label><button onclick="window.pressed = 1">Next</button>';</script>`),
   '/wall': () => wrap('Just a moment...', '<p>Verifying you are human. This may take a few seconds.</p>'),
 };
 /** A site with accounts. /account?verify wants the e-mail address confirmed before the first sign-in. */

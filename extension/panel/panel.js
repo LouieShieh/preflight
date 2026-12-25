@@ -1,25 +1,32 @@
 // The side panel: what is happening in this tab, what needs the user, and what Claude wrote.
 
-import { button, copy, h, send } from '../ui/dom.js';
+import { button, call, copy, h, send } from '../ui/dom.js';
 
 const view = document.getElementById('view');
 document.getElementById('settings').onclick = () => chrome.runtime.openOptionsPage();
 
-let tab = null, run = null, problem = null;
+let tab = null, run = null, problem = null, jobs = [];
 const drafts = new Map();   // what the user is typing survives a redraw
 
 const page = (command, params) => send('page', { tabId: tab.id, command, params });
 const LONG = ['textarea'];
 const SOURCES = { profile: 'your profile', saved: 'an earlier answer', claude: 'Claude', you: 'you' };
 
+const host = url => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } };
+const nameOf = ({ company, title, url }) => [company, title].filter(Boolean).join(', ') || host(url);
+
 // --- Starting --------------------------------------------------------------------------------------------------------------------------
+
+/** Company sites are not on the built-in list, so Chrome asks once per site. */
+async function mayRead(url) {
+  const { origin, protocol } = new URL(url);
+  if (protocol !== 'https:' && protocol !== 'http:') throw new Error('Open a job page first.');
+  return await chrome.permissions.contains({ origins: [`${origin}/*`] }) || chrome.permissions.request({ origins: [`${origin}/*`] });
+}
 
 async function start() {
   problem = null;
-  const { origin, protocol } = new URL(tab.url);
-  if (protocol !== 'https:' && protocol !== 'http:') throw new Error('Open a job page first.');
-  // Company sites are not on the built-in list, so Chrome asks once per site
-  if (!await chrome.permissions.contains({ origins: [`${origin}/*`] }) && !await chrome.permissions.request({ origins: [`${origin}/*`] })) return;
+  if (!await mayRead(tab.url)) return;
   try { await send('start', { tabId: tab.id }); } catch (error) { problem = error; draw(); }
 }
 
@@ -36,12 +43,47 @@ function setup(error) {
   return h('p.notice.bad', { role: 'alert' }, error.message);
 }
 
+// --- The list of jobs to do next --------------------------------------------------------------------------------------------------------
+
+const loadJobs = async () => { jobs = await call('queue.list').catch(() => []); };
+
+async function openNext({ url }) {
+  problem = null;
+  if (!await mayRead(url)) return;
+  try { await send('open', { url }); } catch (error) { problem = error; }
+  await call('queue.remove', { url });
+  await loadJobs();
+  draw();
+}
+
+async function addJobs(element) {
+  const box = document.getElementById('links');
+  const { found, added, applied } = await call('queue.add', { text: box.value });
+  if (!found) throw new Error('I found no links in that text.');
+  drafts.delete('links');
+  box.value = '';
+  await loadJobs();
+  const known = found - added - applied.length;
+  addJobs.note = [`${added} added.`, applied.length && `Left out because you already applied: ${applied.map(nameOf).join('; ')}.`, known > 0 && `${known} ${known === 1 ? 'was' : 'were'} on the list already.`].filter(Boolean).join(' ');
+  element.blur();
+  draw();
+}
+
+function nextUp() {
+  const [next] = jobs;
+  const box = h('textarea', { id: 'links', placeholder: 'Links, or a whole list with links in it', 'aria-label': 'Job links', value: drafts.get('links') ?? '', oninput: event => drafts.set('links', event.target.value) });
+  return h('section.stack',
+    next && [h('h2', `Next on your list (${jobs.length} left)`), h('p', nameOf(next)), h('p.small.soft', host(next.url)),
+      h('div.row', button(`button${run ? '' : '.main'}`, 'Open and start', () => openNext(next)), button('button.plain', 'Take it off the list', async () => { await call('queue.remove', { url: next.url }); await loadJobs(); draw(); }))],
+    h('details', { id: 'add-jobs' }, h('summary', 'Add jobs to your list'), h('div.stack', box, h('div.row', button('button', 'Add', addJobs)), addJobs.note && h('p.small', { role: 'status' }, addJobs.note))));
+}
+
 function idle() {
-  let host = '';
-  try { host = new URL(tab?.url ?? '').host; } catch { /* a page without an address we may see */ }
+  const here = /^https?:/.test(tab?.url ?? '') && host(tab.url);
   return [
     h('h1', 'Ready when you are'), h('p.soft', 'Open a job posting or its application form. Preflight fills it in and stops before Submit.'),
-    problem && setup(problem), h('div.row', button('button.main', host ? `Start on ${host.replace(/^www\./, '')}` : 'Start on this page', start)),
+    problem && setup(problem), h('div.row', button(`button${jobs.length && !here ? '' : '.main'}`, here ? `Start on ${here}` : 'Start on this page', start)),
+    nextUp(),
   ];
 }
 
@@ -117,6 +159,8 @@ function active() {
   return [
     run.job?.title && h('header', h('h1', run.job.title), h('p.soft', [run.job.company, run.job.location].filter(Boolean).join(', '))),
     status(),
+    run.notices?.length > 0 && h('section.notice.stack', h('h2', 'The posting says'), run.notices.map(({ about, text }) => h('p.small', h('b', `${about[0].toUpperCase()}${about.slice(1)}: `), text))),
+    run.before?.length > 0 && h('p.small.soft', `You have applied here before: ${run.before.map(({ title, applied }) => [title || 'a job', applied && `(${applied})`].filter(Boolean).join(' ')).join('; ')}.`),
     claude && h('p.notice', claude[0], claude[1] && [' ', h('code', claude[1])], claude[2] && `. ${claude[2]}`),
     needed.length > 0 && h('section', h('h2', 'Needs you'), needed.map(item => (item.source === 'claude' && item.status === 'filled' ? draft(item) : question(item)))),
     written.length > 0 && h('section', h('h2', 'Written by Claude, please read'), written.map(draft)),
@@ -124,6 +168,7 @@ function active() {
     list('Filled in', items.filter(item => ['filled', 'yours', 'kept'].includes(item.status) && item.source !== 'claude'), item => `${item.value ?? ''}${SOURCES[item.source] && item.source !== 'profile' ? ` (from ${SOURCES[item.source]})` : ''}`),
     list('Optional, up to you', items.filter(item => ['ask', 'failed'].includes(item.status) && !open.has(item.id)), item => item.note ?? '', true),
     list('Left blank', items.filter(item => item.status === 'skipped'), item => item.note ?? ''),
+    ['ready', 'done'].includes(run.phase) && nextUp(),
   ];
 }
 
@@ -145,12 +190,13 @@ const fixed = Number(new URLSearchParams(location.search).get('tab'));   // pane
 async function refresh() {
   [tab] = fixed ? [await chrome.tabs.get(fixed)] : await chrome.tabs.query({ active: true, currentWindow: true });
   run = tab ? (await chrome.storage.session.get(`run:${tab.id}`))[`run:${tab.id}`] ?? null : null;
+  await loadJobs();
   draw();
 }
 
 chrome.storage.session.onChanged.addListener(changes => {
   const change = tab && changes[`run:${tab.id}`];
-  if (change) { run = change.newValue ?? null; if (run) problem = null; draw(); }
+  if (change) { run = change.newValue ?? null; if (run) problem = null; if (run?.phase === 'done') loadJobs().then(draw); draw(); }
 });
 chrome.tabs.onActivated.addListener(() => { drafts.clear(); problem = null; refresh(); });
 chrome.tabs.onUpdated.addListener((id, change) => { if (id === tab?.id && (change.url || change.status === 'complete')) refresh(); });
