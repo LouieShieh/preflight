@@ -187,3 +187,25 @@ test('a questionnaire about work authorization, contacts and messages', () => {
   assert.deepEqual(ask(updates, ways, { history: { sms: false } }), { choice: 'Email only' });
   assert.ok(ask(updates, ways, { history: { sms: undefined } }).ask);
 });
+
+test('where to work follows the places of the posting', () => {
+  const cities = ['Select One', 'New York City, NY, USA', 'Redwood City, CA, USA', 'Sunnyvale, CA, USA', 'Chicago, IL, USA', 'Amsterdam, Netherlands'];
+  const job = { location: 'Redwood City, United States of America', places: ['Redwood City', 'Chicago', 'Amsterdam'] };
+  const first = '4. Please provide up to 3 location preferences for the internship, and a potential full time offer. You must have proper authorization to work from the locations selected. a. Location preference 1';
+  assert.deepEqual(ask(first, cities, {}, job), { choice: 'Redwood City, CA, USA' });
+  assert.deepEqual(ask('b. Location preference 2 (optional)', cities, { required: false }, job), { choice: 'Chicago, IL, USA' });
+  // Amsterdam is in the posting, but not a place where this user may work
+  assert.deepEqual(ask('c. Location preference 3 (optional)', cities, { required: false }, job), { skip: 'The posting names no further place.' });
+  assert.deepEqual(ask('If the location is not listed above, please enter the preferred location', undefined, { kind: 'textarea', required: false }, job), { skip: 'Only if the answer above needs it' });
+  assert.deepEqual(ask('Second Preferred Location', undefined, {}, job), { value: 'Chicago' });
+
+  assert.deepEqual(ask('Which office are you applying to?', ['San Francisco', 'New York', 'London']), { choice: 'New York' });
+  assert.deepEqual(ask('Select all locations you would be open to being placed', ['SF', 'NYC', 'Austin'], { kind: 'checkboxes' }, { location: 'San Francisco, CA; New York, NY' }), { choices: ['SF', 'NYC'] });
+  assert.deepEqual(ask('What is your preferred work location?', undefined, {}, { location: 'San Francisco, CA | New York, NY' }), { value: 'San Francisco, CA; New York, NY' });
+  assert.match(ask('What is your location preference?', ['Boston, MA', 'Denver, CO']).ask, /None of the choices is a place the posting names \(New York, NY\)/);
+  assert.match(ask('What is your location preference?', ['Boston, MA'], {}, { location: '' }).ask, /does not say where/);
+  assert.match(ask('Preferred location', ['Portland, ME', 'Seattle, Washington'], {}, { location: 'Portland, OR; Washington, DC' }).ask, /None of the choices/);
+  assert.equal(ask('What is your current location?').value, 'College Park, Maryland');
+  assert.deepEqual(ask('Are you legally authorized to work in the location of this job?', YES_NO), { choice: 'Yes' });
+  assert.equal(ask('Do you have a location preference?', YES_NO), null);
+});

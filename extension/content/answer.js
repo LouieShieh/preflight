@@ -134,6 +134,25 @@ export function assign(entries, blocks) {
   return order;
 }
 
+const ORDER = [/\b(first|1st|top|(preference|choice|option|priority|location) ?#?1)\b/, /\b(second|2nd|(preference|choice|option|priority|location) ?#?2)\b/, /\b(third|3rd|(preference|choice|option|priority|location) ?#?3)\b/];
+
+/** Where to work: the places the posting names, in its order, without those in a country where the user may not work. */
+function workplace(field, { profile, job }) {
+  const allowed = (profile.auth?.authorized_in ?? []).map(plain);
+  const places = (job.places?.length ? job.places : (job.location ?? '').split(/\s*(?:;|\||\/|\bor\b)\s*/)).filter(Boolean)
+    .filter(place => { const [country, ...more] = countriesIn(place); return !country || more.length || !allowed.length || allowed.includes(plain(country)); });
+  // "Up to 3 location preferences ... a. Location preference 1": the end of the label says which one this is
+  const label = plain(field.label), at = ORDER.findIndex(pattern => pattern.test(label.slice(-60)));
+  const none = why => (field.required ? { ask: why } : { skip: why });
+  if (!places.length) return none('The posting does not say where the job is.');
+  if (!CHOICE.includes(field.kind)) return at < 0 ? { value: places.join('; ') } : places[at] ? { value: places[at] } : none('The posting names no further place.');
+  const mine = pickers.pickPlaces(field.options ?? [], places);
+  if (field.kind === 'checkboxes' && mine.length) return { choices: mine };
+  if (mine[Math.max(at, 0)]) return { choice: mine[Math.max(at, 0)] };
+  if (mine.length) return none('The posting names no further place.');
+  return none(`None of the choices is a place the posting names (${places.join('; ')}).`);
+}
+
 /** Works on one entry of the education or experience list. */
 function entry(key, item, field) {
   const options = CHOICE.includes(field.kind) ? field.options : null;
@@ -243,6 +262,7 @@ function byKey(key, field, context) {
       const move = options && get('availability.relocate') === true ? pickers.pickMove(options) : null;
       return move ? { choice: move } : known(get(key)) ? yesNo(get(key), field) : null;
     }
+    case 'availability.place': return workplace(field, { profile, job });
     case 'availability.over_18': case 'availability.travel': return known(get(key)) ? yesNo(get(key), field) : null;
     case 'availability.minor': return (get('availability.over_18') === true ? choose(pickers.pick(options, 'N/A', 'Not applicable')) : null) ?? { ask: 'This is about being under 18.' };
     case 'availability.start': case 'availability.end':

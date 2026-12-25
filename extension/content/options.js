@@ -310,6 +310,24 @@ export function pickPlace(options, { city, state }) {
   return only(here.filter(option => !names(option).some(part => part in STATES || Object.values(STATES).includes(part))));
 }
 
+const SHORT_CITIES = { nyc: 'new york', sf: 'san francisco', dc: 'washington' };
+
+/** "New York City, NY" -> {city: "new york", state: "NY"}. Text without a comma, such as "US-CA-Redwood City", is all city. */
+function cityOf(place) {
+  const [head, ...rest] = place.split(',').map(part => part.trim()).filter(part => !/^(usa?|u\.s\.a?\.?|united states( of america)?)$/i.test(part));
+  const city = bare(head).replace(/^(nyc|sf|dc)$/, name => SHORT_CITIES[name]).replace(/(?<=^new york) city$|(?<=^washington) dc$/, '');
+  const state = rest.map(part => Object.keys(STATES).find(key => key === part.replace(/[^A-Za-z ]/g, '').trim() || plain(STATES[key]) === plain(part))).find(Boolean);
+  return { city, state };
+}
+
+/** The options that name one of the places, in the order of the places. Portland, OR is not Portland, ME. */
+export function pickPlaces(options, places) {
+  const list = real(options).map(option => ({ option, ...cityOf(option) })), has = (text, part) => part && ` ${text} `.includes(` ${part} `);
+  const found = places.map(cityOf).map(place => list.filter(({ city, state }) => (has(city, place.city) || has(place.city, city)) && !(state && place.state && state !== place.state))
+    .sort((a, b) => a.option.length - b.option.length)[0]?.option);
+  return [...new Set(found.filter(Boolean))];
+}
+
 const COUNTRIES = [['United States', 'United States of America', 'USA', 'US'], ['United Kingdom', 'UK', 'Great Britain'],
   ['China', "People's Republic of China", 'Mainland China', 'China Mainland', 'Chinese'], ['South Korea', 'Korea, Republic of', 'Republic of Korea']];
 

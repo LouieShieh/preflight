@@ -60,7 +60,8 @@ const SITES = [
     const reply = await fetch(`/wday/cxs/${tenant}/${match[2]}/job/${match[3]}`, { headers: { accept: 'application/json' } });
     const { jobPostingInfo: job, hiringOrganization } = await reply.json();
     const text = strip(job.jobDescription);
-    return { company: companyName(tenant, oneLine(hiringOrganization?.name), `${job.title}\n${text}`) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '), text, released: day(job.startDate) };
+    return { company: companyName(tenant, oneLine(hiringOrganization?.name), `${job.title}\n${text}`) || titleCase(tenant), title: job.title, location: [job.location, job.country?.descriptor].filter(Boolean).join(', '),
+      places: [job.location, job.additionalLocations].flat().filter(Boolean), text, released: day(job.startDate) };
   } },
   { ats: 'Greenhouse', host: /greenhouse\.io$/, async read() {
     const about = /^Job Application for (.+) at (.+)$/.exec(oneLine(document.title));
@@ -108,7 +109,7 @@ export async function readJob(known = {}) {
   const job = {
     url: location.href, ats: site?.ats ?? location.hostname.replace(/^www\./, ''),
     company: found.company || first(document, 'meta[property="og:site_name"]') || titleCase(guess),
-    title: found.title || first(document, 'h1', 'meta[property="og:title"]') || oneLine(document.title), location: found.location ?? '',
+    title: found.title || first(document, 'h1', 'meta[property="og:title"]') || oneLine(document.title), location: found.location ?? '', places: found.places,
     text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body, { skip: node => node.matches(NOT_THE_POSTING) })).slice(0, LIMIT), released: found.released ?? '', pay: found.pay ?? '',
   };
   job.pay ||= payIn(job.text);

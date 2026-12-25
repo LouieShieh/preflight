@@ -12,7 +12,7 @@ let world;
 before(async () => {
   world = await install({ routes: {
     [JOB]: html, [`${JOB}/apply`]: html, [`${JOB}/apply/applyManually`]: html,
-    '/wday/cxs/acme/External/job/Austin-TX/Software-Engineer-Intern_R1': () => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobPostingInfo: { title: 'Software Engineer Intern', location: 'Austin, TX', country: { descriptor: 'United States of America' }, jobDescription: '<p>Acme Robotics builds arms that sort parcels.</p><p>You will write Python.</p>' }, hiringOrganization: { name: '100 Acme Robotics' } }) }),
+    '/wday/cxs/acme/External/job/Austin-TX/Software-Engineer-Intern_R1': () => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobPostingInfo: { title: 'Software Engineer Intern', location: 'Austin, TX', additionalLocations: ['Chicago', 'Amsterdam'], country: { descriptor: 'United States of America' }, jobDescription: '<p>Acme Robotics builds arms that sort parcels.</p><p>You will write Python.</p>' }, hiringOrganization: { name: '100 Acme Robotics' } }) }),
   } });
 });
 after(() => world?.close());
@@ -51,6 +51,7 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   assert.deepEqual(run.items.filter(item => item.step === 'Voluntary Disclosures').map(item => item.label), ['Please select your Gender:', 'Please select your Race/Ethnicity:', 'Veteran Status', 'Yes, I have read and consent to the terms and conditions']);
   assert.deepEqual([data.q0, data.q5, data.q6, data.q7], ['Yes', 'No', 'I am an F-1 student and may work under CPT.', 'Email only']);
   assert.deepEqual(run.items.filter(item => ['TypeScript', 'Unnamed field'].includes(item.label)), [], 'the boxes in the open list of skills are not questions');
+  assert.deepEqual([data.p1, data.p2, data.p3, data.p4], ['Austin, TX, USA', 'Chicago, IL, USA', undefined, undefined], 'the places of the posting where the user may work');
   assert.match(data.q3, /Drafted answer/);
   assert.equal(await page.evaluate('window.bee'), '', 'the trap for robots stays empty');
   assert.equal(await page.evaluate('window.strayed'), undefined, 'never signs in with another service');
