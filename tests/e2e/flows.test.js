@@ -28,7 +28,7 @@ describe('getting around', () => {
     assert.equal(await page.evaluate('document.getElementById("name").value'), 'A. A. Lovelace');
     assert.equal(await page.evaluate('document.getElementById("phone").value'), '240-555-0100');
     assert.match(label(run, 'Why us?').note, /without AI/);
-    assert.equal(run.message, '2 answers need you.');
+    assert.equal(run.message, '2 answers need you, from "Favorite color" on.');
     assert.equal((await world.claudeCalls()).length, calls);
 
     // A second run may correct what the first one filled in, but not what the user wrote before it

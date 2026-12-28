@@ -3,6 +3,7 @@
 import { all, closest, oneLine, textOf, visible } from './dom.js';
 import { buttonText, isFinal } from './guard.js';
 import { plain } from './text.js';
+import { entryForm } from './scan.js';
 
 const NEXT = /^(next|next (step|page|section)|save and next|next: .+)$/;
 // These words can also send the application, so they count only when the page shows that more steps follow
@@ -47,6 +48,9 @@ export function nextButton(host = location.hostname) {
   const next = buttons.find(button => NEXT.test(plain(buttonText(button))));
   if (next) return describe(next, true);
   const maybe = buttons.find(button => MAYBE_NEXT.test(plain(buttonText(button)).replace(/ & /g, ' and ')));
+  // Oracle has "Review Application" next to "Submit". That is the last page, and reading it over needs no other one
+  const submit = maybe && /^review/.test(plain(buttonText(maybe))) && buttons.filter(isFinal).at(-1);
+  if (submit) return describe(submit, true);
   if (maybe) return describe(maybe, (!!where && where.total > 1) || MULTI_STEP.test(host));
   const final = buttons.filter(isFinal).at(-1);
   return final ? describe(final, true) : null;
@@ -69,6 +73,9 @@ export function emailSignIn() {
   return byId('SignInWithEmailButton') ?? clickable().find(button => /^(sign in|log ?in|continue|sign up) with (your )?e-?mail( address)?$/.test(plain(buttonText(button)))) ?? null;
 }
 
+/** One of the boxes for the code from an e-mail, which are often one for each digit. */
+const isCode = ({ kind, label, element }) => kind === 'text' && (/verif|one-?time|passcode|\b(pin|otp|digit)\b|^code\b/i.test(label) || element.autocomplete === 'one-time-code' || element.maxLength === 1);
+
 /** What kind of page is this? job, signin, signup, choice, verify, blocked, form, review, done or other. */
 export function pageKind(fields) {
   const text = pageText();
@@ -80,6 +87,7 @@ export function pageKind(fields) {
   if (!fields.length && emailSignIn()) return 'choice';
   if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
   if (fields.length <= 6 && VERIFY.test(text) && (fields.length || !applyButton()) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
+  if (VERIFY.test(text) && fields.some(isCode) && fields.filter(field => !isCode(field)).length < 3) return 'verify';
   if (fields.length <= 1 && DONE.test(text) && !applyButton()) return 'done';
   if (byId('applyManually')) return 'job';
   if (fields.length > 1) return 'form';
@@ -97,9 +105,22 @@ export function pageErrors() {
   return [...new Set(found)].slice(0, 5);
 }
 
+const CARD = { experience: '[class*="beautiful-timeline-item--experiences__"]', education: '[class*="beautiful-timeline-item--educations__"]' };
+
+/** On Oracle: the jobs or schools that are already in, as [{id, element, title, name, text, invalid}]. A short card shows no name. */
+export function cards(kind) {
+  const read = (element, part) => oneLine(element.querySelector(`[class*="__${part}"]`)?.textContent);
+  return all(CARD[kind]).map(element => ({ id: /__(\w+)/.exec(element.className)[1], element, title: read(element, 'title'), name: read(element, 'subtitle'), text: oneLine(element.textContent), invalid: element.hasAttribute('data-profile-item-invalid') }));
+}
+
+/** On Oracle: the button that opens the form for one more job or school. Null where every entry has fields of its own on the page. */
+export const entryButton = kind => all(`#timeline-add-${kind}-button`).find(visible) ?? null;
+export const saveButton = () => { const form = entryForm(); return form && (form.querySelector('[data-qa="addTimelineItemDialogButton"]') ?? form.querySelector('.save-btn')); };
+
 /** The buttons that add another entry to the experience or education list: [{kind, button, blocks}] */
 export function adders() {
   const found = [];
+  if (entryButton('experience') || entryButton('education')) return found;
   for (const button of clickable()) {
     const text = plain(buttonText(button));
     if (!/^(\+ ?)?add\b/.test(text) || text.length > 40) continue;

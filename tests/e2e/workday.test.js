@@ -35,7 +35,7 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   // Stops at the consent box, which only the user may tick
   await page.waitFor(() => !!document.querySelector('#terms'), 45_000);
   run = await world.rest(page, undefined, 45_000);
-  assert.equal(run.message, 'One answer needs you. Then press Save and Continue.', JSON.stringify(run.items.filter(item => !['filled', 'skipped', 'kept'].includes(item.status)), null, 1));
+  assert.equal(run.message, 'Please read and tick "Yes, I have read and consent to the terms and conditions" yourself. Preflight goes on after that.', JSON.stringify(run.items.filter(item => !['filled', 'skipped', 'kept'].includes(item.status)), null, 1));
   assert.equal(run.step.name, 'Voluntary Disclosures', JSON.stringify(run.items.filter(item => run.open.includes(item.id))));
   assert.deepEqual(run.open.map(id => run.items.find(item => item.id === id).label), ['Yes, I have read and consent to the terms and conditions']);
   const data = await page.evaluate('window.data');

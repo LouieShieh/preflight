@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tooling Intern</title>
+<style>.list { border: 1px solid #999; } .list div { padding: 2px; } .form { border: 2px solid #333; padding: 8px; } label, .label { display: block; margin-top: 6px; }</style></head>
+<body>
+<!-- An application on Oracle Recruiting, with the habits of the real one that have caused trouble -->
+<div class="oda-chat-wrapper"><input type="file" class="oda-chat-file"><textarea class="oda-chat-user-input" placeholder="Type a message"></textarea><button>Send</button></div>
+<main id="box"></main>
+<script>
+const later = (action, ms = 40) => setTimeout(action, ms), $ = id => document.getElementById(id);
+const make = html => { const holder = document.createElement('div'); holder.innerHTML = html; return holder.firstElementChild; };
+window.sent = 0; window.reviewed = 0; window.saves = 0; window.data = {};
+const saved = JSON.parse(sessionStorage.cards ?? '[]');   // jobs and schools: {kind, ...values}
+let count = 0;
+
+/** A dropdown. Escape while it is closed empties it. free: what is typed counts as well. source: for lists that depend on the typing. */
+function select(name, options, { label = name, labelledby, free = false, source, chosen = () => {}, value = '' } = {}) {
+  const id = `${name.replace(/\W/g, '')}-${++count}`;
+  const field = make(`<div><span class="label" id="label-${id}">${label}</span><input id="${id}" role="combobox" autocomplete="none" aria-expanded="false" aria-controls="list-${id}" aria-labelledby="${labelledby ?? ''} label-${id}"><div class="list" id="list-${id}" role="listbox" hidden></div></div>`);
+  const input = field.querySelector('input'), list = field.querySelector('.list');
+  let kept = input.value = value;
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); };
+  const keep = text => { kept = input.value = text; close(); chosen(text); };
+  const open = text => {
+    input.setAttribute('aria-expanded', 'true');
+    const found = source ? source(text) : options.filter(option => option.toLowerCase().includes(text.toLowerCase()));
+    list.replaceChildren(...(found.length ? found.map(option => { const row = make(`<div role="option">${option}</div>`); row.onmousedown = event => event.preventDefault(); row.onclick = () => later(() => keep(option)); return row; }) : [make('<div class="none">No results were found.</div>')]));
+    list.hidden = false;
+  };
+  input.onclick = () => open('');
+  input.oninput = () => { if (document.activeElement === input) later(() => open(input.value)); if (free) kept = input.value; };
+  input.onblur = () => { close(); input.value = kept; };
+  input.onkeydown = event => { if (event.key === 'Escape') { if (list.hidden) keep(''); else { input.value = kept; close(); } } };
+  field.set = text => { kept = input.value = text; };
+  field.value = () => kept;
+  return field;
+}
+const text = (name, label = name, required = false) => make(`<div><label for="${name.replace(/\W/g, '')}">${label}</label><input id="${name.replace(/\W/g, '')}" name="${name}" ${required ? 'aria-required="true"' : ''}></div>`);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], YEARS = [...Array(12).keys()].map(n => String(2019 + n));
+
+/** Month and year. Once an entry is opened again, their labels point to something that is gone. */
+function date(name, value, again) {
+  const own = `labelText-${name.replace(/\W/g, '')}-${++count}`, [month = '', year = ''] = value?.split(' ') ?? [];
+  const row = make(`<div class="date" role="group" aria-label="${name}"><span id="${own}${again ? '-old' : ''}" ${again ? 'hidden' : ''}>${again ? '' : name}</span></div>`);
+  const parts = [select(`${name}-month`, MONTHS, { label: 'Month', labelledby: own, value: month }), select(`${name}-year`, YEARS, { label: 'Year', labelledby: own, value: year })];
+  row.append(...parts);
+  row.value = () => parts.map(part => part.value()).join(' ').trim();
+  return row;
+}
+
+function entry(kind, old) {
+  if (document.querySelector('.standard-apply-flow-timeline-form')) return;
+  const form = make('<div class="form standard-apply-flow-timeline-form"><form novalidate></form></div>'), job = kind === 'experience';
+  const fields = job ? { company: text('employerName', 'Employer Name', true), title: text('jobTitle', 'Job Title', true) }
+    : { title: select('Degree', ['High School Diploma', 'BA', 'BS', 'MS'], { value: old?.title }), company: select('School', [], { free: true, source: text => (text ? [''] : []), value: old?.company }), major: text('major', 'Major') };
+  fields.start = date('Start Date', old?.start, !!old);
+  fields.end = date('End Date', old?.end, !!old);
+  fields.box = make(`<label><input type="checkbox"> ${job ? 'Current Job' : 'Graduated'}</label>`);
+  if (job) fields.text = make('<div><label for="duties">Responsibilities</label><textarea id="duties"></textarea></div>');
+  form.firstElementChild.append(...Object.values(fields));
+  if (job && old) for (const key of ['company', 'title', 'text']) fields[key].querySelector('input, textarea').value = old[key] ?? '';
+  form.append(make('<p><button class="cancel-btn">Cancel</button> <button class="save-btn" data-qa="addTimelineItemDialogButton">Save</button></p>'));
+  form.querySelector('.cancel-btn').onclick = () => form.remove();
+  form.querySelector('.save-btn').onclick = () => later(() => {
+    const read = field => field.value?.() ?? (field.querySelector('[type=checkbox]') ?? { checked: null }).checked ?? field.querySelector('input, textarea').value;
+    const item = { kind, ...Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, read(field)])) };
+    if (!item.title || (job && !item.company)) return;
+    window.saves++;
+    if (old) saved[saved.indexOf(old)] = item; else saved.push(item);
+    form.remove();
+    draw();
+  }, 150);
+  $('entries').append(form);
+}
+function draw() {
+  $('cards').replaceChildren(...saved.map((item, index) => {
+    const card = make(`<div class="beautiful-timeline-item beautiful-timeline-item--${item.kind}s__${index + 1}" data-profile-item-tile="true"><span class="beautiful-timeline-item__title">${item.title}</span> <span>From ${item.start || 'No date provided'} to ${item.end || 'No date provided'}</span></div>`);
+    // The pencil only exists while the mouse is over the card
+    card.onmouseover = () => { if (card.querySelector('b')) return; const pencil = make('<b class="beautiful-timeline-item__edit-icon">&#9998;</b>'); pencil.onclick = () => entry(item.kind, saved[index]); card.append(pencil); };
+    return card;
+  }));
+}
+
+const pages = {
+  email() {
+    $('box').innerHTML = '<h1>Tooling Intern</h1><form><label for="mail">Email Address</label><input id="mail" type="email" required><p><input type="checkbox" id="terms" required> <label for="terms" style="display:inline">I agree with the terms and conditions</label></p><button type="submit">Next</button></form>';
+    document.forms[0].onsubmit = event => { event.preventDefault(); later(pages.code); };
+  },
+  code() {
+    $('box').innerHTML = `<h1>Confirm your identity</h1><p>Enter the verification code we have sent to your email address.</p>${[1, 2, 3, 4, 5, 6].map(n => `<input id="pin-code-${n}" aria-label="Digit ${n}" maxlength="1" size="1">`).join('')}<button id="verify">Verify</button>`;
+    $('verify').onclick = () => { if (document.querySelectorAll('[id^=pin]')[5].value) later(pages.form); };
+  },
+  form() {
+    $('box').innerHTML = `<h1>Tooling Intern</h1><section id="contact"></section><section><label for="why">Why do you want to build tools with us?</label><textarea id="why" required></textarea></section>
+      <section id="entries"><button id="timeline-add-experience-button">Add Experience</button> <button id="timeline-add-education-button">Add Education</button><div id="cards"></div></section>
+      <div role="region" aria-label="E-Signature"><h3>E-Signature</h3><p>By typing my name I certify that everything above is true.</p><label for="fullName-6">Full Name</label><input id="fullName-6" name="fullName" aria-required="true"></div>
+      <button id="submit">Submit</button> <button id="review">Review Application</button>`;
+    const line2 = text('addressLine2', 'Address Line 2'), city = select('City', ['College Park', 'Baltimore'], { free: true }), state = select('State', ['CA', 'MD', 'ME']), postal = select('Postal Code', ['20742', '20782']);
+    const suggest = text => (/^\d+ \w/.test(text) ? ['HYATTSVILLE, MARYLAND, 20782', 'COLLEGE PARK, MARYLAND, 20742'].map(place => `${text.toUpperCase()}, ${place}`) : []);
+    // A suggested address fills in the rest a moment later, and empties the second line
+    const line1 = select('Address Line 1', [], { free: true, source: suggest, chosen: whole => { const [street, town, , code] = whole.split(', '); if (!code) return; line1.set(street); later(() => { city.set(town === 'HYATTSVILLE' ? 'Hyattsville' : 'College Park'); state.set('MD'); postal.set(code); line2.querySelector('input').value = ''; }, 200); } });
+    $('contact').append(text('firstName', 'First Name', true), text('lastName', 'Last Name', true), select('Country code', ['+1 (United States Minor Outlying Islands)', '+86 (China)', '+1 (United States)'], { chosen: text => later(() => { if (text) $('contact').children[2].set(text.split(' ')[0]); }, 60) }),
+      text('phone', 'Phone Number', true), select('Country', ['China', 'United States Minor Outlying Islands', 'United States'], { value: 'United States' }), line1, line2, city, state, postal, text('longPostalCode', 'Postal Code Extension'));
+    $('timeline-add-experience-button').onclick = () => later(() => entry('experience'));
+    $('timeline-add-education-button').onclick = () => later(() => entry('education'));
+    $('submit').onclick = () => { window.sent++; };
+    $('review').onclick = () => { window.reviewed++; };
+    draw();
+  },
+};
+pages[new URLSearchParams(location.search).get('page') ?? 'email']();
+</script></body></html>

@@ -20,7 +20,7 @@ export const PROFILE = {
 
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
 
-/** settings: overrides for the profile's settings. claude: '' or 'signed_out'. routes: see serve(). */
+/** settings: overrides for the profile's settings. claude: '', 'signed_out' or 'slow'. routes: see serve(). */
 export async function install({ settings = {}, claude = '', routes = {} } = {}) {
   const server = await serve(routes);
   const { port } = new URL(server.url);

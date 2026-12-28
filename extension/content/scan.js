@@ -8,7 +8,9 @@ const CONTROL = 'input, select, textarea, [contenteditable="true"], [contentedit
   + '[role="combobox"], [role="radio"], [role="checkbox"], [role="switch"]';
 const IGNORED_TYPES = new Set(['hidden', 'submit', 'button', 'image', 'reset', 'range', 'color']);
 const NOT_THE_FORM = 'header, nav, footer, [role="search"], [role="navigation"], #onetrust-consent-sdk, [id*="cookie" i], [class*="cookie-" i], '
-  + '.iti__country-container, .iti__flag-container, .iti__dropdown-content, .grecaptcha-badge, [data-preflight]';
+  + '.iti__country-container, .iti__flag-container, .iti__dropdown-content, .grecaptcha-badge, [data-preflight], '
+  // Chat windows have a text box and a file button of their own
+  + '[class*="oda-chat"], [id*="oda-chat"], [id*="chat-widget" i], [class*="chat-widget" i], [id*="chatbot" i], [class*="chatbot" i], #intercom-container, .intercom-lightweight-app, #drift-widget-container';
 const TRAP = /\brobots?\b|honey ?pot|leave (this|it|the)?.{0,20}(blank|empty)|if you('| a)re (a )?human|do not (fill|enter)/i;
 const GENERIC = /^(select( an?)?( option| one)?|search|type (here|to search).*|choose.*|please select(?! your (?!answer|choice|option|response|selection)).*|grid|enter .{0,12}|required|toggle.*|open.*|yes|no|attach|upload.*|browse.*|start typing.*|your answer|answer|text)?[.…]*$/i;
 const PARTS = { month: /^(month|mm)$/, day: /^(day|dd)$/, year: /^(year|yyyy|yy)$/ };
@@ -166,7 +168,16 @@ function common(elements) {
 
 const BLOCK = [['experience', /^(work |professional |relevant )?(experience|history|employment|employment history|job|position)\s*#?\s*(\d+)?$/i], ['education', /^(education|school|education history)\s*#?\s*(\d+)?$/i]];
 
+// Oracle shows jobs and schools as cards, and one form at a time opens to add or change one of them
+const ENTRY_FORM = '.standard-apply-flow-timeline-form, .app-dialog__container-apply-flow';
+export const entryForm = () => all(ENTRY_FORM).find(visible) ?? null;
+
+/** Which entry of the profile that form is open for. The page does not say it, so the engine notes it here. */
+export const editing = { entry: 0 };
+
 function sectionOf(element) {
+  const form = closest(element, ENTRY_FORM);
+  if (form) return { kind: /\b(school|degree|major|graduat)/i.test(textOf(form)) ? 'education' : 'experience', index: editing.entry, form: true };
   const numbered = /^(school|degree|discipline|start|end|company|title|current)\b[\w-]*?--?(\d+)$/.exec(element.id ?? '');
   if (numbered) return { kind: /^(company|title|current)/.test(numbered[1]) || /company/.test(element.id) ? 'experience' : 'education', index: +numbered[2] };
   for (const up of [...ancestors(element)].slice(0, 14)) {
@@ -251,6 +262,19 @@ function partOf(element) {
   return undefined;
 }
 
+const SIGNING = /\be-?sign(ature|ing|ed)?\b|\belectronic(ally)? sign|^signature\b/i;
+
+/** Is this box in the part of the page where the application is signed? There a name is a signature. */
+function inSignature(element) {
+  for (const up of [...ancestors(element)].slice(0, 14)) {
+    if (up.matches('form, body, main')) return false;
+    if (!up.matches('fieldset, section, [role="region"], [role="group"], [class*="esign" i], [class*="signature" i]')) continue;
+    const heading = referenced(up, 'aria-labelledby')[0] ?? up.querySelector('legend, h1, h2, h3, h4, h5');
+    if (SIGNING.test(oneLine(up.getAttribute('aria-label'))) || SIGNING.test(oneLine(heading ? textOf(heading) : '')) || /e-?sign(?!in|up)|signature/i.test(up.getAttribute('class') ?? '')) return true;
+  }
+  return false;
+}
+
 function errorNear(elements, wrapper) {
   const pointed = elements.flatMap(element => (element.getAttribute('aria-invalid') === 'true' ? referenced(element, 'aria-errormessage').concat(referenced(element, 'aria-describedby')) : []));
   const shown = [...pointed, ...wrapper.querySelectorAll('[role="alert"], [class*="error" i]:not(input):not(select):not(textarea), [data-automation-id="errorMessage"]')];
@@ -322,9 +346,15 @@ export function scan(root = document) {
       const list = blocks[section.kind];
       if (section.block && !list.includes(section.block)) list.push(section.block);
       field.section = { kind: section.kind, index: section.index >= 0 ? section.index : Math.max(0, list.indexOf(section.block)) };
+      if (section.form) field.section.form = true;
     }
+    if (kind === 'text' && inSignature(first)) field.signature = true;
     const month = /^(.*)\b(month|year|day)$/i.exec(field.label);
-    if (!field.part && month && field.section) { field.part = month[2].toLowerCase(); field.label = month[1].trim(); }
+    if (!field.part && month && field.section) {
+      field.part = month[2].toLowerCase();
+      // Oracle loses the "Start Date" in front when a saved entry is opened again. The box around month and year still has it
+      field.label = month[1].trim() || cleanLabel(closest(parent(first), '[aria-label]')?.getAttribute('aria-label') ?? '');
+    }
 
     // A React form replaces its elements when it redraws, so fields are recognized by what they ask
     const key = [field.kind, plain(field.label).slice(0, 160), field.part ?? '', field.section ? `${field.section.kind}${field.section.index}` : ''].join('|');

@@ -76,7 +76,7 @@ describe('without Claude', () => {
     await world.start(page);
     const run = await world.rest(page);
     assert.equal(run.claude, 'claude_signed_out');
-    assert.equal(run.message, 'One answer needs you.');
+    assert.equal(run.message, '"Why do you want to work at Acme?" needs your answer.');
     assert.equal(label(run, 'Why do you want to work at Acme?').note, 'Claude Code is not signed in.');
     assert.equal(label(run, 'Phone').value, '(240) 555-0100');
   });

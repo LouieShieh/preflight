@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 if sys.argv[1:3] == ["auth", "status"]:
@@ -16,6 +17,8 @@ log = os.environ.get("FAKE_CLAUDE_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as file:
         file.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt}) + "\n")
+if os.environ.get("FAKE_CLAUDE") == "slow":
+    time.sleep(4)
 calls = len(Path(log).read_text(encoding="utf-8").splitlines()) if log else 1
 
 

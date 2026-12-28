@@ -7,10 +7,10 @@ import { inside, oneLine, settled, sleep, until } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
 import { readJob } from './job.js';
 import { classify, forbidsAi } from './match.js';
-import { decline, pick, pickSimilar, real } from './options.js';
-import { adders, applyButton, botCheck, emailSignIn, nextButton, pageErrors, pageKind, pageText, progress } from './steps.js';
-import { current, scan, uploaded } from './scan.js';
-import { plain } from './text.js';
+import { decline, isCallingCode, levelOf, pick, pickSimilar, real } from './options.js';
+import { adders, applyButton, botCheck, cards, emailSignIn, entryButton, nextButton, pageErrors, pageKind, pageText, progress, saveButton } from './steps.js';
+import { current, editing, entryForm, scan, uploaded } from './scan.js';
+import { bare, formatDate, overlap, plain } from './text.js';
 import { fill, like, readOptions } from './widgets.js';
 
 const CHOICE = ['select', 'combobox', 'radio', 'checkboxes', 'buttons'];
@@ -19,6 +19,14 @@ const OPTIONAL_EXTRA = /^(additional (information|comments?)|comments?|anything 
 const MAX_BLOCKS = 6;
 const PRIVATE = /\bssn\b|social security|birth|passport|licen[cs]e|bank|routing number|\bpin\b/i;
 const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
+
+/** Boxes where a list only makes suggestions, so what is typed counts as well. */
+const FREE = /^(address\.line1|education(\[\])?\.school|experience\[\]\.(company|title))$/;
+const POSTING = 400;   // characters. Less than that is not a posting a letter could be about
+const clip = text => (text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text);
+
+/** Thrown out of whatever is going on when the user presses Stop. */
+class Stopped extends Error {}
 
 const ours = new WeakMap();   // field -> what an earlier run on this page put there
 
@@ -39,9 +47,14 @@ export class Engine {
    * late: this script came to the page only now, so it can't know what the user has typed before.
    */
   constructor({ call, report, saved, late = false }) {
-    Object.assign(this, { call, report, late, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
+    Object.assign(this, { report, late, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
+    // An answer that Claude was still writing when the user pressed Stop must not end up in the form
+    this.call = async (...request) => { const reply = await call(...request); this.go(); return reply; };
     this.tries = saved.tries ?? {};   // sign-ins and sign-ups of this run
     this.touched = touched;
+    this.mine = new Set();     // the ids of fields the user changed: some pages draw their fields anew all the time
+    this.entered = new Set();  // jobs and schools that are done, on pages that take them one by one
+    this.waiting = false;      // for the user to answer something on this page
     this.lists = new Map();
     this.stopped = false;
     this.nudge = false;
@@ -64,9 +77,10 @@ export class Engine {
       let seen = null;
       while (!this.stopped) {
         await settled();
+        if (this.stopped) break;
         const fields = scan();
         const now = this.signature(fields);
-        if (now === seen && !this.nudge) { await sleep(500); continue; }
+        if (now === seen && !this.nudge) { this.lookAgain(); if (!this.nudge) await sleep(500); continue; }
         // A page that brings Preflight back to where it was would keep it busy for ever, and jump around while the user reads
         const visits = this.nudge ? (this.visits.get(now) ?? 0) + 1 : 0;
         if (visits) this.visits.set(now, visits);
@@ -76,17 +90,28 @@ export class Engine {
           this.say('needs_you', 'I am getting nowhere on this page. Do the next step yourself, and Preflight goes on after that.', { problem: 'stuck' });
           continue;
         }
-        this.nudge = false;
+        this.nudge = this.waiting = false;
         try { await this.step(fields); } catch (error) {
-          if (this.stopped) break;
+          if (this.stopped || error instanceof Stopped) break;
           this.say('needs_you', error instanceof Refused ? error.message : `Something went wrong here: ${error.message}`, { problem: error.code ?? 'error' });
         }
         seen = this.signature(scan());
       }
-    } finally { unwatch(); }
+    } catch (error) { if (!(error instanceof Stopped)) throw error; } finally { unwatch(); }
   }
 
   stop() { this.stopped = true; }
+
+  /** Called before anything on the page is changed. */
+  go() { if (this.stopped) throw new Stopped(); }
+
+  /** Has the user answered on the page what was left to them? Then go on, without a press of Continue. */
+  lookAgain() {
+    if (!this.waiting || !this.changed || Date.now() - this.changed < 1200 || document.activeElement?.matches('input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, [contenteditable="true"]')) return;
+    this.changed = 0;
+    for (const field of scan()) this.check(field);
+    this.refresh();
+  }
 
   /** Look at the page again although nothing changed: the user pressed Continue. */
   continue() {
@@ -104,7 +129,9 @@ export class Engine {
 
   signature(fields) {
     const kind = pageKind(fields), opener = kind === 'job' ? applyButton() : null;   // after Apply may come Apply without an account
-    return [location.pathname, this.stepName(), kind, opener ? buttonText(opener) : '', ...fields.map(field => field.key), this.tries.handed ? complaints() : ''].join('\n');   // the answer to a button the user pressed for us
+    // The user may open and close the form for one more job without Preflight starting over, unless it waits for just that
+    const own = fields.filter(field => !field.section?.form), waits = this.unsaved && entryForm() ? 'open' : '';
+    return [location.pathname, this.stepName(), kind, opener ? buttonText(opener) : '', waits, ...own.map(field => field.key), this.tries.handed ? complaints() : ''].join('\n');   // the answer to a button the user pressed for us
   }
 
   stepName() {
@@ -118,10 +145,14 @@ export class Engine {
   touch(event) {
     const target = event.composedPath()[0];
     if (!(target instanceof Element) || event.type === 'keydown') return;
+    this.changed = Date.now();
     const field = scan().find(({ elements, wrapper }) => elements.some(element => element === target || inside(target, element)) || (event.type === 'click' && inside(target, wrapper)));
     const own = field ?? (event.type === 'click' ? this.lastOpened : null);
     if (event.type === 'click' && field?.kind === 'combobox') { this.lastOpened = field; return; }
-    if (own && (event.type !== 'click' || own.kind !== 'text')) own.elements.forEach(element => this.touched.add(element));
+    if (own && (event.type !== 'click' || own.kind !== 'text')) {
+      own.elements.forEach(element => this.touched.add(element));
+      if (!own.section?.form) this.mine.add(this.id(own));   // the form for one job is the same for the next
+    }
   }
 
   /**
@@ -135,7 +166,7 @@ export class Engine {
     }
   }
 
-  isTouched(field) { return field.elements.some(element => this.touched.has(element)); }
+  isTouched(field) { return field.elements.some(element => this.touched.has(element)) || this.mine.has(this.id(field)); }
 
   // --- One page ----------------------------------------------------------------------------------------------------------------------------
 
@@ -175,7 +206,8 @@ export class Engine {
     if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
     if (this.tries.signIn || this.tries.signUp) { await this.call('account.confirm').catch(() => {}); this.tries = { again: this.tries.again }; this.report({ tries: this.tries }); }
     await this.fillPage();
-    if (!this.stopped) await this.advance();
+    this.go();
+    if (!this.unsaved) await this.advance();
   }
 
   /** Before anything is filled in: did the user apply to this already, and does the posting rule them out? True to wait. */
@@ -227,7 +259,7 @@ export class Engine {
     // Answers can reveal more questions, so read the page again until nothing new shows up
     const handled = new Set();
     for (let pass = 0; pass < 8 && !this.stopped; pass++) {
-      const onPage = scan(), todo = onPage.filter(field => !handled.has(this.id(field)));
+      const onPage = scan().filter(field => !field.section?.form), todo = onPage.filter(field => !handled.has(this.id(field)));
       this.wholeAddress = !onPage.some(field => ['address.city', 'address.postal'].includes(classify(field)));
       if (!todo.length) break;
       // The résumé goes first: many sites read it and overwrite fields with what they found
@@ -237,9 +269,94 @@ export class Engine {
       await this.fillFields(todo, handled);
       await settled();
     }
+    await this.fillEntries();
     await this.refill();
     for (const field of scan()) this.check(field);
     this.report({ items: [...this.items.values()] });
+  }
+
+  // --- Jobs and schools that a page takes one by one -------------------------------------------------------------------------------------------
+
+  /** Oracle shows each job and school as a card and has one form for all of them. A card from an import is completed, not doubled. */
+  async fillEntries() {
+    this.unsaved = null;
+    const kinds = ['experience', 'education'].filter(entryButton);
+    if (!kinds.length || entryForm()) return;   // an open form is the user's: they are at it
+    this.early ??= new Set(kinds.flatMap(kind => cards(kind).map(card => card.id)));
+    for (const kind of kinds) {
+      const entries = (this.profile[kind] ?? []).slice(0, MAX_BLOCKS), used = new Set();
+      for (const [at, entry] of entries.entries()) {
+        this.go();
+        const card = cards(kind).filter(card => !used.has(card.id)).map(card => [this.same(kind, entry, card), card]).filter(([like]) => like > 0).sort((a, b) => b[0] - a[0])[0]?.[1];
+        if (card) used.add(card.id);
+        if (this.entered.has(`${kind}${at}`)) continue;
+        // What was there before the run may be the user's own work, so only what is missing in it is added
+        const early = !!card && this.early.has(card.id);
+        this.entered.add(`${kind}${at}`);   // also if it fails: one the user cancels is not started over
+        const before = new Set(cards(kind).map(card => card.id));
+        if (!await this.fillEntry(kind, at, entry, card, early)) return;
+        // The card this made is taken, so that a second job with the same title gets one of its own
+        await until(() => cards(kind).some(card => !before.has(card.id)), card ? 300 : 2000);
+        for (const { id } of cards(kind)) if (!before.has(id)) used.add(id);
+      }
+    }
+  }
+
+  /** How well a card fits an entry of the profile: 0 if it is about something else. */
+  same(kind, entry, card) {
+    const name = entry.company ?? entry.school, title = entry.title ?? entry.degree;
+    const names = card.name && (overlap(card.name, name) >= 0.6 || [[card.name, name], [name, card.name]].some(([a, b]) => ` ${bare(a)} `.includes(` ${bare(b)} `)));
+    if (card.name && !names) return 0;
+    const dates = card.text.match(/\b[A-Z][a-z]+ (19|20)\d\d\b/g);
+    if (!card.name && dates && entry.start && dates[0] !== formatDate(entry.start, '')) return 0;   // same title, another job
+    const titles = overlap(card.title, title) >= 0.6 || (kind === 'education' && !!levelOf(title) && levelOf(card.title) === levelOf(title));
+    return (names ? 2 : 0) + (titles ? 1 : 0) + ((names || titles) && entry.start && card.text.includes(formatDate(entry.start, '')) ? 0.5 : 0);
+  }
+
+  /** Open the form for one job or school, fill it in and save it. False if it is left open for the user. */
+  async fillEntry(kind, at, entry, card, early) {
+    const name = entry.company ?? entry.school;
+    editing.entry = at;
+    this.say('working', `Adding ${name}`);
+    if (card) {
+      // The pencil shows up when the mouse is over the card
+      card.element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      const pencil = await until(() => card.element.querySelector('[class*="edit-icon"]'), 1500);
+      if (pencil) press(pencil);
+    } else press(entryButton(kind));
+    if (!await until(() => scan().some(field => field.section?.form), 5000, 100)) {
+      this.unsaved = name;
+      this.say('needs_you', `I could not open the form for ${name}. Add it on the page yourself, then press Continue.`, { open: [] });
+      return false;
+    }
+    await settled();
+    const handled = new Set();
+    for (let pass = 0; pass < 4; pass++) {
+      this.go();
+      const todo = scan().filter(field => field.section?.form && !handled.has(this.id(field)));
+      if (!todo.length) break;
+      this.order = { ...this.order, [kind]: this.profile[kind].map((item, index) => index) };
+      for (const field of early ? todo.filter(field => current(field) && !/\.(company|school)$/.test(classify(field) ?? '')) : []) { handled.add(this.id(field)); this.note(field, 'kept', { value: current(field) }); }
+      await this.fillFields(todo.filter(field => !handled.has(this.id(field))), handled);
+      await settled();
+    }
+    this.go();
+    const missing = scan().filter(field => field.section?.form && ['ask', 'failed'].includes(this.items.get(this.id(field))?.status) && (field.required || this.items.get(this.id(field)).status === 'failed'));
+    if (missing.length) return this.leave(name, `"${missing[0].label}" is missing`, missing);
+    const button = saveButton();
+    if (!button) return this.leave(name, 'I found no button that saves it');
+    pressNext(button);
+    if (await until(() => !entryForm(), 15_000, 100)) { await settled(); return true; }
+    const refused = scan().filter(field => field.section?.form && field.error);
+    return this.leave(name, refused.length ? `the site says "${refused[0].error}"` : 'the site did not save it', refused);
+  }
+
+  /** The user has to finish this entry. Preflight goes on once the form is closed. */
+  leave(name, why, fields = []) {
+    this.unsaved = name;
+    for (const field of fields) if (this.items.get(this.id(field))?.status === 'filled') this.note(field, 'failed', { note: field.error, value: current(field) });
+    this.say('needs_you', `${name} is not saved yet: ${why}. Finish that entry on the page and save or cancel it, and Preflight goes on.`, { open: fields.map(field => this.id(field)) });
+    return false;
   }
 
   /** Some pages empty a field when a later one changes. Put the same answers in again, twice at most. */
@@ -249,8 +366,10 @@ export class Engine {
       if (!lost.length) return;
       for (const field of lost) {
         const { value, source, problems, note } = this.items.get(this.id(field));
-        if (field.kind === 'combobox') await this.loadOptions(field);
-        const result = this.fromText(field, value);
+        // The list may be a different one by now and say MD for Maryland, so an answer from the profile is looked up again
+        const again = source === 'profile' ? await this.decide(field) : null;
+        if (!again?.result && field.kind === 'combobox') await this.loadOptions(field);
+        const result = again?.result ?? this.fromText(field, value);
         if (result) await this.apply(field, { result, source, problems, note });
       }
       await settled();
@@ -293,10 +412,15 @@ export class Engine {
       const existing = this.items.get(id);
       if (this.isTouched(field)) { this.note(field, 'yours', { value: current(field) }); continue; }
       if (existing?.value && existing.status === 'filled' && plain(current(field)) === plain(existing.value)) continue;   // done on an earlier visit
+      if (saved[id]?.score !== 1 && this.settledAlready(field)) { this.note(field, 'filled', { source: 'profile', value: current(field) }); continue; }
       const decision = await this.decide(field, saved[id]);
       if (decision === 'open') open.push(field);
       else if (decision === 'letter') letters.push(field);
-      else await this.apply(field, decision);
+      else {
+        await this.apply(field, decision);
+        // A suggested address brings its town, state and postal code along a moment later
+        if (field.kind === 'combobox' && classify(field) === 'address.line1' && this.items.get(id)?.status === 'filled') await until(() => scan().some(other => classify(other) === 'address.city' && current(other)), 3000, 150);
+      }
     }
     if (open.length || letters.length) {
       this.say('writing', [open.length && `Claude is answering ${open.length === 1 ? 'one question' : `${open.length} questions`}`, letters.length && 'Claude is writing the cover letter'].filter(Boolean).join('. '));
@@ -306,6 +430,14 @@ export class Engine {
   }
 
   context() { return { profile: this.profile, job: this.job, today: today(), before: this.before, wholeAddress: this.wholeAddress, order: this.order }; }
+
+  /** Does a dropdown already show what the profile says, if in other words? "MD" is Maryland and "+1" the United States. */
+  settledAlready(field) {
+    const now = current(field), context = this.context();
+    if (field.kind !== 'combobox' || !now || field.section) return false;
+    if (classify(field) === 'contact.phone_country' && isCallingCode(now, this.profile.contact?.phone_country)) return true;
+    return answer({ ...field, options: [now] }, context)?.choice === now || bare(answer({ ...field, kind: 'text', options: undefined }, context)?.value) === bare(now);
+  }
 
   /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
   async decide(field, saved) {
@@ -317,6 +449,10 @@ export class Engine {
     let result = field.searchable ? answer({ ...field, kind: 'text', options: undefined }, context) : answer(field, context);
     if (field.searchable && result?.value) result = { ...result, choose: options => answer({ ...field, options }, context)?.choice ?? like(result.value)(options) };
     if (field.searchable && result?.skip && field.required) result = null;
+    if (field.kind === 'combobox' && field.element.nodeName === 'INPUT' && FREE.test(classify(field) ?? '')) {
+      const typed = answer({ ...field, kind: 'text', options: undefined }, context);
+      if (typed?.value) result = { ...typed, ...result, value: result?.value ?? typed.value, free: typed.value };
+    }
     if (result?.letter || result?.file === 'cover_letter') {
       if (!this.settings.write_letters && !field.required) return { result: { skip: 'Cover letters are turned off' } };
       return 'letter';
@@ -359,6 +495,7 @@ export class Engine {
 
   /** Carry out a decision and write down how it went. */
   async apply(field, { result, source, note, ...more }) {
+    this.go();
     // The page may have drawn this field anew since it was read
     if (!field.element.isConnected) field = { ...field, ...this.find(this.id(field)), options: field.options, searchable: field.searchable };
     if (result.ask) return this.note(field, 'ask', { note: result.ask, value: current(field) });
@@ -378,13 +515,13 @@ export class Engine {
       else if (field.kind === 'combobox' && result.choices) await fill(field, { choices: result.choices });
       else if (field.kind === 'combobox') {
         const wanted = result.choice ?? result.value;
-        await fill(field, { choose: result.choose ?? like(wanted), search: [...new Set([result.search, wanted].flat().concat(String(wanted).split(/[,(]/)[0].trim()).filter(Boolean))] });
+        await fill(field, { free: result.free, choose: result.choose ?? like(wanted), search: [...new Set([result.search, wanted].flat().concat(String(wanted).split(/[,(]/)[0].trim()).filter(Boolean))] });
       } else if (result.choice || result.choices) await fill(field, field.options || field.kind !== 'text' ? { choices: result.choices ?? [result.choice] } : { text: shown });
       else await fill(field, { text: result.value });
       ours.set(field.element, current(field));
       this.note(field, 'filled', { source, note, value: result.file?.name ?? (current(field) || shown), ...more });
     } catch (error) {
-      if (error.name !== 'Error' || error instanceof Refused) throw error;
+      if (error.name !== 'Error' || error instanceof Refused || error instanceof Stopped) throw error;
       const own = field.kind === 'combobox' && decline(field.options ?? []);
       this.note(field, field.required || !own ? 'failed' : 'skipped', { source, note: error.message, value: current(field), wanted: result.file ? undefined : shown, ...more });
     }
@@ -424,6 +561,7 @@ export class Engine {
   async writeLetter(fields, instruction = '', replace = null) {
     const refused = this.aiProblem();
     if (refused) return fields.forEach(field => this.note(field, field.required ? 'ask' : 'skipped', { note: refused }));
+    if ((this.job.text?.length ?? 0) < POSTING) return fields.forEach(field => this.note(field, field.required ? 'ask' : 'skipped', { note: 'I could not read the posting, so a letter would not be about this job.' }));
     try {
       const letter = await this.call('letter.write', { job: this.job, instruction, replace });
       this.report({ letter });
@@ -442,6 +580,7 @@ export class Engine {
   }
 
   claudeFailed(error, fields) {
+    if (error instanceof Stopped) throw error;
     const note = { claude_missing: 'Claude Code is not installed.', claude_signed_out: 'Claude Code is not signed in.' }[error.code] ?? `Claude could not answer: ${error.message}`;
     this.report({ claude: error.code ?? 'failed' });
     for (const field of fields) this.note(field, field.required ? 'ask' : 'skipped', { note });
@@ -477,11 +616,28 @@ export class Engine {
         || (field.required && !current(field) && field.kind !== 'file') || (item.source === 'claude' && item.problems?.length)));
   }
 
+  /** What the user has to do, by name, so that nobody has to look for it. */
+  request(open) {
+    const [{ item, field }] = open, name = `"${clip(item.label)}"`;
+    if (open.length > 1) return `${open.length} answers need you, from ${name} on.`;
+    if (['checkbox', 'checkboxes'].includes(field.kind)) return `Please read and tick ${name} yourself.`;
+    return field.signature ? `Please sign with your name in ${name}.` : `${name} needs your answer.`;
+  }
+
+  /** Does Preflight press the button that leads on by itself? */
+  goesOn(next) { return !!this.settings.autopilot && !!next?.sure && !next.final; }
+
+  /** Name what is open and wait for it. */
+  wait(open, next) {
+    this.waiting = true;
+    const then = !next || next.final ? '' : this.goesOn(next) ? ' Preflight goes on after that.' : ` Then press ${next.text}.`;
+    this.say('needs_you', this.request(open) + then, { open: open.map(({ item }) => item.id) });
+  }
+
   async advance() {
     const open = this.open();
     const next = nextButton();
-    const count = open.length === 1 ? 'One answer needs' : `${open.length} answers need`;
-    if (open.length) return this.say('needs_you', `${count} you. ${next?.final === false ? `Then press ${next.text}.` : ''}`.trim(), { open: open.map(({ item }) => item.id) });
+    if (open.length) return this.wait(open, next);
     if (!next && !scan().length) return this.say('needs_you', 'The form is gone from this page. Reload it, and Preflight fills it in again.');
     if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
     if (next.final && ![...this.items.values()].some(item => item.status !== 'skipped')) return this.say('needs_you', `I see no questions here. If ${next.text} opens the form, press it, and Preflight fills it in.`, { opening: true });
@@ -525,6 +681,7 @@ export class Engine {
     await this.apply(field, { result, source: 'you' });
     if (this.items.get(id).status !== 'filled') throw new Error(this.items.get(id).note);
     field.elements.forEach(element => this.touched.add(element));
+    this.mine.add(id);
     if (remember) await this.call('answers.save', { question: field.label, answer: value, company: everywhere ? '' : this.job.company });
     this.refresh();
   }
@@ -544,11 +701,13 @@ export class Engine {
     this.refresh();
   }
 
-  /** Update the counts after a change, without moving on. */
+  /** After a change by the user: name what is still open, or go on if that was the last of it. */
   refresh() {
     const open = this.open(), next = nextButton();
-    this.say(open.length ? 'needs_you' : next?.final ? 'ready' : 'needs_you', open.length ? `${open.length === 1 ? 'One answer needs' : `${open.length} answers need`} you.`
-      : next?.final ? `Everything is filled in. Read it once more, then press ${next.text}.` : 'This page is done. Press Continue here or go on yourself.', { open: open.map(({ item }) => item.id) });
+    if (open.length) return this.wait(open, next);
+    // The last answer is in, so the page can be finished without another press
+    if (this.waiting) { this.nudge = true; this.visits.clear(); return; }
+    this.say(next?.final ? 'ready' : 'needs_you', next?.final ? `Everything is filled in. Read it once more, then press ${next.text}.` : 'This page is done. Press Continue here or go on yourself.', { open: [] });
   }
 
   show({ id }) {

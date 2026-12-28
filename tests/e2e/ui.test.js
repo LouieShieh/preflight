@@ -64,10 +64,10 @@ describe('settings and side panel', () => {
     const page = await world.open(world.url('jobs.lever.co', '/careful'));
     const panel = await world.chrome.page(`chrome-extension://${world.chrome.extensionId}/panel/panel.html?tab=${page.tab}`);
     await button(panel, 'Start on jobs.lever.co:' + new URL(world.server.url).port);
-    await shows(panel, '2 answers need you.');
+    await shows(panel, '2 answers need you, from "Favorite color" on.');
     await enter(panel, '.item:has(textarea) textarea', 'You sort parcels <b>well</b>.');
     await panel.evaluate(() => document.querySelector('.item:has(textarea) button').click());
-    await shows(panel, 'One answer needs you.');
+    await shows(panel, '"Favorite color" needs your answer.');
     assert.equal(await page.evaluate('document.getElementById("why").value'), 'You sort parcels <b>well</b>.');
     assert.ok((await world.json('answers.json')).some(item => item.question === 'Why us?'));
     await enter(panel, '.item input', 'Green');
