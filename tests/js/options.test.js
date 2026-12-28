@@ -154,3 +154,20 @@ test('a group written in your own words', () => {
   assert.equal(o.pickGroup(['Man', 'Woman', 'Non-binary'], 'Female'), 'Woman');
   assert.equal(o.pickGroup(['Cisgender man', 'Transgender man'], 'Male'), null);
 });
+
+test('an address from the suggestions, never one in another town', () => {
+  const suggested = ['7 MAIN STREET, HYATTSVILLE, MARYLAND, 20782', '7 MAIN STREET, COLLEGE PARK, MARYLAND, 20742'], mine = { line1: '7 Main St', city: 'College Park', postal: '20742' };
+  assert.equal(o.pickAddress(suggested, mine), suggested[1]);
+  assert.equal(o.pickAddress(suggested.slice(0, 1), mine), null);
+  assert.equal(o.pickAddress(['77 MAIN STREET, COLLEGE PARK, MARYLAND, 20742'], mine), null);
+  assert.equal(o.pickAddress(['7 Main Street'], mine), '7 Main Street');
+  assert.equal(o.pickAddress(suggested, {}), null);
+});
+
+test('a calling code and an agreement', () => {
+  assert.ok(o.isCallingCode('+1', 'United States'));
+  assert.ok(!o.isCallingCode('+86', 'United States') && !o.isCallingCode('+1', '') && !o.isCallingCode('+1', 'Atlantis'));
+  assert.equal(o.pickAgree(['Yes', 'No']), 'Yes');
+  assert.equal(o.pickAgree(['I agree', 'I do not agree']), 'I agree');
+  assert.equal(o.pickAgree(['Maybe', 'Later']), null);
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { SENSITIVE, classify, forbidsAi, isSensitive } from '../../extension/content/match.js';
+import { SENSITIVE, classify, forbidsAi, isSensitive, onlyTerms } from '../../extension/content/match.js';
 
 // Questions from real application forms, with the company names changed.
 const CASES = {
@@ -139,4 +139,22 @@ test('employers who ask for answers without AI', () => {
     'I understand the use of artificial intelligence (AI) during any part of the recruiting process is not permitted and will result in the immediate disqualification.',
     'Please answer without the help of ChatGPT.']) assert.ok(forbidsAi(text), text);
   for (const text of ['How has AI changed the way you approach your work?', 'We do not build AI. We use Python.', 'You will use AI tools every day.']) assert.ok(!forbidsAi(text), text);
+});
+
+test('terms and privacy, and what is more than that', () => {
+  const terms = (label, options) => onlyTerms({ label, options });
+  for (const label of ['I agree with the terms and conditions', 'I have read and understood the Privacy Policy', 'I consent to the processing of my personal data for this application', 'Yes, I have read and consent to the terms and conditions']) assert.ok(terms(label), label);
+  assert.ok(terms('Applicant Privacy Notice', ['I acknowledge']));
+  for (const label of ['I certify that the information is true and agree to the terms', 'I agree to the terms and to a background check', 'By signing I accept the terms and conditions', 'I accept the terms of the arbitration agreement',
+    'I agree to the privacy policy and to receive marketing emails', 'I agree to the terms and to SMS messages', 'Keep my personal data for future opportunities', 'I authorize Acme to release my personal information', 'I agree not to discuss the interview, and to the privacy policy', 'I am over 18']) assert.ok(!terms(label), label);
+});
+
+test('codes and what a postal code is not', () => {
+  const text = label => classify({ label, kind: 'text' });
+  for (const label of ['Verification code', 'Enter code', 'PIN', 'One-time passcode', 'Confirmation code']) assert.equal(text(label), 'account.code', label);
+  assert.equal(text('Postal Code Extension'), 'address.postal_extension');
+  assert.equal(text('Zip+4'), 'address.postal_extension');
+  assert.equal(text('Postal Code'), 'address.postal');
+  assert.equal(text('Country code'), 'contact.phone_country');
+  assert.ok(isSensitive({ label: 'Verification code', kind: 'text' }), 'Claude is never asked for a code');
 });

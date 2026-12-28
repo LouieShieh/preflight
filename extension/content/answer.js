@@ -3,7 +3,7 @@
 // Results: {value} text to type, {choice} or {choices} options to select, {file} a document, {skip} leave it empty,
 // {ask} only the user can answer this, or null: nobody here knows, treat it as an open question.
 
-import { classify, isSensitive } from './match.js';
+import { classify, isSensitive, onlyTerms } from './match.js';
 import * as pickers from './options.js';
 import { formatDate, overlap, parseDate, plain } from './text.js';
 
@@ -154,12 +154,14 @@ function workplace(field, { profile, job }) {
 }
 
 /** Works on one entry of the education or experience list. */
-function entry(key, item, field) {
+function entry(key, item, field, today = '') {
   const options = CHOICE.includes(field.kind) ? field.options : null;
   const value = item?.[key];
   switch (key) {
     case 'start': return date(value, field);
-    case 'end': return known(value) ? date(value, field) : { skip: 'Still there' };
+    case 'end':
+      if (field.kind === 'checkbox') return { checked: known(value) && value < today.slice(0, 7) };   // "Graduated"
+      return known(value) ? date(value, field) : { skip: 'Still there' };
     case 'current': {
       const now = !known(item?.end);
       return field.kind === 'checkbox' ? { checked: now } : yesNo(now, field);
@@ -177,6 +179,7 @@ const OPEN = /\b(list|which|what|when|describe|explain|specify|provide|state you
 /** The answer for one field. context: {profile, job, today} */
 export function answer(field, context) {
   if (['radio', 'checkboxes', 'buttons'].includes(field.kind) && field.options && (new Set(field.options).size < field.options.length || field.options.some(option => !option))) return { ask: 'I can\'t read the choices of this question.' };
+  if (field.signature && /name|initial|sign/i.test(field.label)) return { ask: 'This is your signature. Read the text above it, then type your name yourself.' };
   const result = byKey(classify(field), field, context);
   // "List the countries of which you are a citizen" is about the same thing as "Are you a citizen?", but "No" is no answer to it
   const asked = plain(field.label).split(/\bif (yes|no|so|not)\b/)[0];
@@ -194,9 +197,14 @@ function byKey(key, field, context) {
 
   if (field.section) {
     const { kind, index } = field.section, order = context.order?.[kind];
-    return entry(key.split('.')[1], profile[kind]?.[order ? order[index] : index], field);
+    return entry(key.split('.')[1], profile[kind]?.[order ? order[index] : index], field, context.today);
   }
   if (key.startsWith('consent.')) {
+    if (key === 'consent.agree' && get('settings.accept_terms') === true && onlyTerms(field)) {
+      const agree = options ? pickers.pickAgree(options) ?? (options.length === 1 ? options[0] : null) : null;
+      if (!options) return { checked: true };
+      if (agree) return field.kind === 'checkboxes' ? { choices: [agree] } : { choice: agree };
+    }
     const saved = { 'consent.sms': 'history.sms', 'consent.pool': 'history.talent_pool' }[key];
     if (!saved || field.kind === 'checkbox') return { ask: 'Please read this and answer it yourself.' };
     return yesNo(get(saved), field) ?? (key === 'consent.sms' && options ? choose(pickers.pickChannel(options, get(saved))) : null);
@@ -290,10 +298,13 @@ function byKey(key, field, context) {
     case 'address.state': return options ? choose(pickers.pickState(options, get(key))) : text(get(key));
     case 'address.country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
     case 'address.since': return field.required ? { ask: 'Your profile does not say since when you live there.' } : { skip: 'Not in your profile' };
+    case 'address.postal_extension': return { skip: 'Not needed' };
+    case 'account.code': return { ask: 'The site has sent you this code. Type it in yourself.' };
     case 'address.line2': case 'address.county': return text(get(key)) ?? { skip: 'Not in your profile' };
     case 'address.line1':
       // The only address field of the form, so it has to hold all of it
       if (known(get(key)) && context.wholeAddress && !/line|street/.test(plain(field.label))) return byKey('address.full', field, context);
+      if (options) return choose(pickers.pickAddress(options, profile.address ?? {}));
     // falls through
     case 'address.city': case 'address.postal': return text(get(key)) ?? (field.required ? { ask: 'Missing from your profile.' } : { skip: 'Not in your profile' });
 

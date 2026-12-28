@@ -88,6 +88,11 @@ export function pickChannel(options, sms) {
   return sms ? only(list.filter(option => texts(option) && mails(option))) ?? only(list.filter(texts)) : only(list.filter(option => mails(option) && !texts(option)));
 }
 
+/** "I agree", "Accept", "I have read and understood": the choice that says so, if there is just one. */
+export function pickAgree(options) {
+  return yesNo(options, true) ?? only(real(options).filter(option => /^(i |i've |i have )?(agree|accept|acknowledge|consent|confirm|read|understand)/.test(plain(option))));
+}
+
 export function decline(options) {
   // "Other ethnic group (prefer not to say or self-describe)" is a group
   return real(options).find(option => !/^(other|another)\b(?!.{0,3}not )/.test(plain(option)) && /declin|prefer not|rather not|(do not|don'?t|not) (wish|want|care)|choose not|not (to )?(say|answer|disclose|state|specify|identify)|undisclosed|not (declared|disclosed|specified)|no answer/.test(plain(option))) ?? null;
@@ -294,6 +299,19 @@ export function pickYear(options, year) {
 
 export const STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
 
+const STREETS = { st: 'street', dr: 'drive', ave: 'avenue', av: 'avenue', rd: 'road', blvd: 'boulevard', ln: 'lane', ct: 'court', pl: 'place', pkwy: 'parkway', hwy: 'highway', cir: 'circle', ter: 'terrace', n: 'north', s: 'south', e: 'east', w: 'west' };
+const street = text => bare(text).split(' ').map(word => STREETS[word] ?? word).join(' ');
+
+/** "7030 MAIN STREET, COLLEGE PARK, MARYLAND, 20742" among the addresses a page suggests for "7030 Main St". Never one in another town. */
+export function pickAddress(options, { line1, city, postal } = {}) {
+  const mine = street(line1);
+  if (!mine) return null;
+  const here = real(options).filter(option => `${street(option)} `.startsWith(`${mine} `));
+  const has = (option, part) => !!part && ` ${bare(option)} `.includes(` ${bare(part)} `);
+  return here.find(option => has(option, postal) && has(option, city)) ?? only(here.filter(option => has(option, postal))) ?? only(here.filter(option => has(option, city) && !/\b\d{5}\b/.test(option.slice(line1.length))))
+    ?? here.find(option => street(option) === mine) ?? null;
+}
+
 export function pickState(options, state) {
   const short = Object.keys(STATES).find(key => STATES[key].toLowerCase() === plain(state) || key.toLowerCase() === plain(state));
   return real(options).find(option => plain(option) === short?.toLowerCase()) ?? pick(options, short && STATES[short], state);
@@ -330,6 +348,11 @@ export function pickPlaces(options, places) {
 
 const COUNTRIES = [['United States', 'United States of America', 'USA', 'US'], ['United Kingdom', 'UK', 'Great Britain'],
   ['China', "People's Republic of China", 'Mainland China', 'China Mainland', 'Chinese'], ['South Korea', 'Korea, Republic of', 'Republic of Korea']];
+
+const CALLING = { 'united states': '+1', canada: '+1', china: '+86', 'hong kong': '+852', taiwan: '+886', singapore: '+65', india: '+91', 'united kingdom': '+44', ireland: '+353', germany: '+49', france: '+33', japan: '+81', 'south korea': '+82', australia: '+61' };
+
+/** Does "+1", all that a closed list of calling codes shows, stand for this country? */
+export const isCallingCode = (text, country) => !!country && CALLING[plain(country)] === text.trim();
 
 export function pickCountry(options, country) {
   const names = COUNTRIES.find(row => row.some(name => bare(name) === bare(country))) ?? [country];

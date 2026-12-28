@@ -209,3 +209,19 @@ test('where to work follows the places of the posting', () => {
   assert.deepEqual(ask('Are you legally authorized to work in the location of this job?', YES_NO), { choice: 'Yes' });
   assert.equal(ask('Do you have a location preference?', YES_NO), null);
 });
+
+test('terms are ticked if the profile says so, and a signature never is', () => {
+  const terms = { label: 'I agree with the terms and conditions', kind: 'checkbox', required: true }, given = (field, accept) => answer(field, { profile: { ...profile, settings: { accept_terms: accept } }, job: {}, today: '2026-12-23' });
+  assert.ok(given(terms, false).ask);
+  assert.deepEqual(given(terms, true), { checked: true });
+  assert.deepEqual(given({ label: 'Privacy Notice', kind: 'select', options: ['I acknowledge', 'I do not acknowledge'], required: true }, true), { choice: 'I acknowledge' });
+  assert.deepEqual(given({ label: 'Privacy policy', kind: 'checkboxes', options: ['I agree to the privacy policy'], required: true }, true), { choices: ['I agree to the privacy policy'] });
+  assert.ok(given({ label: 'I certify that everything is true and agree to the terms', kind: 'checkbox', required: true }, true).ask);
+  assert.match(given({ label: 'Full Name', kind: 'text', signature: true, required: true }, true).ask, /your signature/);
+});
+
+test('a school that is still going on is not graduated from', () => {
+  const box = { label: 'Graduated', kind: 'checkbox', section: { kind: 'education', index: 0 } };
+  assert.deepEqual(ask('Graduated', undefined, box), { checked: false });
+  assert.deepEqual(answer(box, { profile, job: {}, today: '2029-02-01' }), { checked: true });
+});

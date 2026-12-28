@@ -37,6 +37,8 @@ export const RULES = [
   rule('consent.sign', /\b(e-?|electronic )?signature\b|\bsign (here|below)\b|(type|print|enter) your (full )?(legal )?name (to|as|below|if)|by typing my name/),
   rule('consent.agree', /^i (have )?(read|reviewed|understand|agree|certif|acknowledge|consent|attest|confirm|declare|hereby|authorize)|do you (agree|attest|consent|acknowledge)|by (checking|clicking|submitting|signing|ticking)|privacy\b|terms (and|&|of) (conditions|use|service)|acknowledg|applicant (statement|certification)|gdpr|data (processing|protection|retention)|personal data|certification statement|arbitration|non-?disclosure|code of conduct|\bi understand that\b|false statement|strict(est)? confiden/),
 
+  rule('account.code', /\b(verification|one-?time|confirmation) (pass)?(code|pin)\b|^(enter |type )?(the |your )?(code|pin|otp|passcode)( digit)?( ?\d)?$/, { kinds: TEXT }),
+
   // --- Work authorization. The order matters: "authorized to work ... without sponsorship" is about sponsorship. --------
   rule('auth.us_person', /\bu\.?s\.? person\b|\bnon-u\.?s\.? person|export (control|administration|regulation|compliance|licen)|technology export|\bitar\b|protected individual|citizen\b.*(permanent resident|asylee|refugee)/, { not: /sponsor|authori[sz]ed to work|will you be able to/ }),
   rule('auth.sanctions', /\bcuba\b|north korea|\bsyria\b|sanctioned (countr|part)/),
@@ -134,6 +136,7 @@ export const RULES = [
   rule('address.since', /how long\b.*\baddress/),
   rule('address.line1', /address( line)? ?(1|one)\b|(street|mailing|home|current|permanent|postal|residential|physical) address|^(full )?address$|^street$/, { short: true, not: /e-?mail/ }),
   rule('address.full', /(permanent|mailing|home|current) address \(/, { kinds: TEXT }),
+  rule('address.postal_extension', /\b(zip|postal|post) ?code (ext|suffix|plus)|\bzip ?\+ ?4/, { short: true }),
   rule('address.postal', /\b(zip|postal|post) ?code\b|^zip$|^postal$|^postcode$/, { short: true }),
   rule('address.county', /^county\b/, { short: true }),
   rule('address.city_state', /\bcity\b.*\b(state|country)\b|(current|your|home) location|where (are you|do you) (currently |presently )?(based|located|live|reside)|location \(city\)|^location$|city \(|(city|location) (of residence|you (live|reside))/, { kinds: TEXT, not: /office|prefer|interested|relocat|duration|during|willing|job/ }),
@@ -196,12 +199,24 @@ function fromOptions(options) {
   return null;
 }
 
+const TERMS = /\bterms\b|privacy|data (protection|processing|retention)|personal (data|information)|\bgdpr\b/;
+const MORE_THAN_TERMS = /certif|\btrue\b|truthful|accura|\bcorrect\b|signature|\bsign(ed|ing)?\b|arbitrat|background|credit|consumer report|\bdrug|investigat|references?\b|at[- ]will|disclosure agreement|non-?disclosure|\bnot (to )?(disclose|discuss|share|reveal)|confidential|non-?compete|authori[sz]e|\breleas|waive|\bsms\b|text messag|marketing|newsletter|talent|(future|other|similar) (opportunit|role|job|position|opening)|\bai\b|artificial intelligence/;
+
+/**
+ * A box that says no more than "I have read the terms" or the privacy notice. One that also certifies the answers, allows a
+ * background check or gives up a right is a signature, and never counts as this.
+ */
+export function onlyTerms(field) {
+  const text = plain([field.label, ...(field.options ?? []), field.help].filter(Boolean).join(' \n '));
+  return TERMS.test(text) && !MORE_THAN_TERMS.test(text);
+}
+
 /** Questions Claude must never answer: a blank here goes to the user. Keep in step with SENSITIVE in writer.py. */
 export const SENSITIVE = /\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|sponsor|visa\b|\bh-?1-?b\b|\bf-?1\b|work authori[sz]ation|authori[sz]ed to work|right to work|permanent residen|green card|(work|residence) (permit|pass)|citizen|nationalit|immigration|\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|\bpronouns?\b|veteran|disabilit|accommodation|non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)/i;
 
 export function isSensitive(field) {
   const key = classify(field);
-  return SENSITIVE.test([field.label, ...shortList(field.options)].join('\n')) || /^(auth|eeo|consent)\.|^history\.(convicted|noncompete|government|relatives)$/.test(key ?? '');
+  return SENSITIVE.test([field.label, ...shortList(field.options)].join('\n')) || /^(auth|eeo|consent|account)\.|^history\.(convicted|noncompete|government|relatives)$/.test(key ?? '');
 }
 
 /** Employers who ask for answers written without AI. Matching text turns drafting off for that page. */

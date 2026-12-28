@@ -24,8 +24,9 @@ Fills in job applications from your own profile, up to the Submit button. You re
   before and where you already have an account.
 - Keeps a list of applications with the answers you sent, and copies each one as a row for your spreadsheet.
 
-It stops and tells you when a site wants a CAPTCHA, a code from your email or its terms accepted, when you
-already applied to that job, when it can't read a question, and always at Submit.
+It stops and tells you when a site wants a CAPTCHA or a code from your email, when you already applied to that job, when it
+can't read a question, and always at Submit. Terms and privacy notices are yours to tick as well, unless you turn that on in
+your profile. Signatures and statements that everything is true always stay with you.
 
 ## How answers are chosen
 
