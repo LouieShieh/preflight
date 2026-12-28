@@ -5,10 +5,12 @@
  * background worker are not slowed down, so while the tab is hidden the worker keeps the time.
  */
 export async function sleep(ms) {
+  const here = new Promise(resolve => setTimeout(resolve, ms));
   if (document.hidden && globalThis.chrome?.runtime?.id) {
-    try { await chrome.runtime.sendMessage({ type: 'sleep', ms }); return; } catch { /* the extension was reloaded */ }
+    // Whichever comes first: a worker that never answers must not stop the run
+    try { await Promise.race([here, chrome.runtime.sendMessage({ type: 'sleep', ms })]); return; } catch { /* the extension was reloaded */ }
   }
-  await new Promise(resolve => setTimeout(resolve, ms));
+  await here;
 }
 
 /** Wait until check() returns something truthy and return it, or null after the time is up. A hidden page reacts more slowly. */

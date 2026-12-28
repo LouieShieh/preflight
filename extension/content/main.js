@@ -21,12 +21,22 @@ async function send(message) {
 /** Reports in quick succession are sent as one, except when the page may be gone in a moment. */
 function reporter() {
   let waiting = null, timer;
-  const flush = () => { clearTimeout(timer); const patch = waiting; waiting = null; return send({ type: 'report', patch }); };
+  /** The run ends when the worker says there is none any more. Anything else, such as a worker that is just starting, gets a second try. */
+  const flush = async (again = true) => {
+    clearTimeout(timer);
+    const patch = waiting;
+    waiting = null;
+    try { await send({ type: 'report', patch }); } catch (error) {
+      if (error.code === 'refused' || !chrome.runtime?.id || !again) return void engine?.stop();
+      waiting = { ...patch, ...waiting };
+      timer = setTimeout(flush, 400, false);
+    }
+  };
   return patch => {
     const first = !waiting;
     waiting = { ...waiting, ...patch };
-    if (patch.phase === 'submitting' || patch.leaving) flush().catch(() => {});
-    else if (first) timer = setTimeout(() => flush().catch(() => engine?.stop()), 60);
+    if (patch.phase === 'submitting' || patch.leaving) flush();
+    else if (first) timer = setTimeout(flush, 60);
   };
 }
 
