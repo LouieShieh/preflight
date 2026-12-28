@@ -85,7 +85,15 @@ const SITES = [
     if (!id) return null;
     const job = await (await fetch(`/api/v2/accounts/${company}/jobs/${id}`)).json();
     return { title: job.title, location: [job.location?.city, job.location?.region, job.location?.country].filter(Boolean).join(', '), text: strip([job.description, job.requirements].filter(Boolean).join('\n')) };
-  } }, { ats: 'Oracle', host: /oraclecloud\.com$/ },
+  } }, { ats: 'Oracle', host: /oraclecloud\.com$/, async read() {
+    // .../sites/CX_1/job/9043/apply/section/1. The form shows only the title, but the posting is public
+    const [, site, id] = /\/sites\/([\w-]+)\/(?:jobs\/preview|requisitions\/preview|job)\/(\w+)/.exec(location.pathname) ?? [];
+    if (!id) return null;
+    const reply = await fetch(`/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22${id}%22,siteNumber=${site}`, { headers: { accept: 'application/json' } });
+    const { items: [job] } = await reply.json();
+    return { title: oneLine(job.Title), location: oneLine(job.PrimaryLocation), places: [job.PrimaryLocation, ...(job.secondaryLocations ?? []).map(place => place.Name)].filter(Boolean), released: day(job.ExternalPostedStartDate),
+      text: strip([job.ExternalDescriptionStr, job.ExternalResponsibilitiesStr, job.ExternalQualificationsStr, job.CorporateDescriptionStr].filter(Boolean).join('<br>')) };
+  } },
   { ats: 'SuccessFactors', host: /successfactors\.(com|eu)$/ }, { ats: 'Taleo', host: /taleo\.net$/ }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
   { ats: 'Jobvite', host: /jobvite\.com$/ }, { ats: 'JazzHR', host: /applytojob\.com$/ }, { ats: 'Recruitee', host: /recruitee\.com$/ }, { ats: 'Teamtailor', host: /teamtailor\.com$/ }, { ats: 'Breezy', host: /breezy\.hr$/, async read() {
     const posting = await page(location.pathname.replace(/\/apply\/?$/, '')), about = /^(.+) at (.+)$/.exec(oneLine(posting.title));
