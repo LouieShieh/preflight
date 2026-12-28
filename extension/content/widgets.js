@@ -166,8 +166,11 @@ async function open(field) {
   return { before, options: options ?? [] };
 }
 
+/** Is the list open? Where the page does not say, assume it is. */
+const expanded = ({ element }) => element.getAttribute('aria-expanded') !== 'false';
+
 async function close(field) {
-  key(field.element, 'Escape');
+  if (expanded(field)) key(field.element, 'Escape');   // on Oracle, Escape in a closed list takes the choice back
   field.element.blur();
   await sleep(40);
 }
@@ -180,15 +183,18 @@ const texts = options => options.map(option => oneLine(option.getAttribute('data
  */
 export async function readOptions(field) {
   const { options } = await open(field);
-  const found = texts(options);
+  const found = texts(options).filter(Boolean);   // Oracle may offer a blank one for what is typed in
   await close(field);
   return { options: found, searchable: field.element.nodeName === 'INPUT' && (found.length === 0 || found.length >= 60) };
 }
 
+/** Does it say "No results were found." in the place of the options? */
+const nothing = ({ element }) => referenced(element, 'aria-controls').some(list => /^(no (options|results|matches|items|records|data)|nothing) ?(were |was )?(found|match|available|$)/i.test(oneLine(textOf(list))));
+
 /** Wait for the list to answer to what was typed: it changes, then stays the same for a moment. */
 async function results(field, before, old) {
-  const read = () => texts(shown(field, before)).join('\n');
-  await until(() => read() !== old, 2500);
+  const read = () => texts(shown(field, before)).join('\n'), start = Date.now();
+  await until(() => read() !== old || (Date.now() - start > 800 && nothing(field)), 2500);
   for (let last = null, now = read(); last !== now; now = read()) { last = now; await sleep(180); }
   return shown(field, before);
 }
@@ -204,8 +210,18 @@ async function fillSeveral(field, wanted) {
   if (!done) throw new FillError('The list knows none of them.');
 }
 
-/** choose(texts) returns the text of the option to click, or null. */
-async function fillCombobox(field, { choose, search = [] }) {
+/** Some lists only make suggestions, and what is typed counts as well. True if the page kept it. */
+async function typeFreely(field, text) {
+  const { element } = field;
+  type(element, text);
+  await sleep(60);
+  leave(element);
+  await sleep(250);
+  return element.isConnected && plain(element.value) === plain(text) && element.getAttribute('aria-invalid') !== 'true';
+}
+
+/** choose(texts) returns the text of the option to click, or null. free: what to type if the list does not have it. */
+async function fillCombobox(field, { choose, search = [], free = null }) {
   const { element } = field;
   let { before, options } = await open(field);
   const first = texts(options).slice(0, 5).join(', ');
@@ -217,9 +233,18 @@ async function fillCombobox(field, { choose, search = [] }) {
       key(element, 'Enter');
       options = await results(field, before, old);
       choice = options.length ? choose(texts(options)) : null;
+      // A list that was still loading has missed the typing. Take back a letter and type it again, as a person would
+      if (!choice && !workdayPrompt(element) && !nothing(field) && texts(options).join('\n') === old) {
+        type(element, text.slice(0, -1));
+        await sleep(120);
+        type(element, text);
+        options = await results(field, before, old);
+        choice = options.length ? choose(texts(options)) : null;
+      }
       if (choice) break;
     }
   }
+  if (!choice && free && element.nodeName === 'INPUT' && await typeFreely(field, free)) return;
   if (!choice) {
     const seen = first || texts(options).slice(0, 5).join(', ');
     if (element.nodeName === 'INPUT') type(element, '');
@@ -228,10 +253,11 @@ async function fillCombobox(field, { choose, search = [] }) {
   }
   let took = false;
   for (let level = 0; choice && level < 3; level++) {
-    const old = texts(options).join('\n'), option = options[texts(options).indexOf(choice)];
+    const old = texts(options).join('\n'), option = options[texts(options).indexOf(choice)], typed = plain(current(field));
     const inner = option.querySelector('[data-automation-id="promptOption"], input[type="radio"], input[type="checkbox"]');
     press(inner && visible(inner) ? inner : option);
-    const kept = () => { const now = plain(current(field)); return !!now && (now.includes(plain(choice)) || plain(choice).includes(now)); };
+    // As long as the list is open, the text in the box may be what was typed to search it
+    const kept = () => { const now = plain(current(field)); return !!now && (now !== typed || element.getAttribute('aria-expanded') !== 'true') && (now.includes(plain(choice)) || plain(choice).includes(now)); };
     const deeper = () => { const now = shown(field, before); return now.length > 0 && texts(now).join('\n') !== old; };
     await until(() => kept() || deeper(), 1200);
     took = kept();
@@ -242,7 +268,7 @@ async function fillCombobox(field, { choose, search = [] }) {
     choice = choose(inside) ?? inside.find(text => /^other\b/i.test(text)) ?? (inside.length === 1 ? inside[0] : null);
   }
   await close(field);
-  if (!took && !(field.element.isConnected && plain(current(field)))) throw new FillError('The page did not keep the choice.');
+  if (field.element.isConnected ? !plain(current(field)) : !took) throw new FillError('The page did not keep the choice.');
 }
 
 // --- Files ----------------------------------------------------------------------------------------------------------------------------------------
