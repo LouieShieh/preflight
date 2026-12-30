@@ -10,6 +10,8 @@ const NEXT = /^(next|next (step|page|section)|save and next|next: .+)$/;
 const MAYBE_NEXT = /^(continue|save and continue|save continue|proceed|continue to .{2,40}|next (?!.*\b(jobs?|openings?|positions?|results?)\b).{2,40}|review|review (my |your )?application|save and review)$/;
 const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|taleo|oraclecloud|smartrecruiters|avature|ultipro|dayforcehcm)\.(com|net|eu)$/;
 const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], [role="button"]';
+const CREATES = /^(create( an| my)? account|sign up|register|create( your)? (login|profile))$/, SIGNS_IN = /^(sign|log) ?in$/;
+const BAR = 'header, nav, footer, [role="banner"], [role="navigation"]';
 const DONE = /thank(s| you)( so much| very much)? for (applying|submitting|your (job )?(application|submission|interest))|application (has been |was |is )?(successfully )?(submitted|received|sent|complete)\b|(received|submitted) your application|successfully applied|already applied (for|to) this/i;
 const CHALLENGE = 'iframe[src*="hcaptcha.com"], iframe[src*="recaptcha/"], iframe[src*="challenges.cloudflare.com"], iframe[src*="arkoselabs"], iframe[src*="captcha-delivery"], [class*="cf-turnstile"], #px-captcha';
 const BLOCKED = /verify(ing)? (that )?you('| a)re (a )?human|checking your browser|just a moment|are you a robot|not a bot|performing security verification|unusual (traffic|activity)|press (and|&) hold/i;
@@ -23,12 +25,25 @@ export function clickable(root = document) {
 
 export const byId = id => all(`[data-automation-id="${id}"]`).find(visible) ?? null;
 
+let told;   // the scripts of a page don't change
+/** iCIMS says which step this is only in the data for its statistics. */
+function icimsStep() {
+  if (told === undefined) {
+    told = null;
+    for (const script of /(^|\.)icims\.com$/.test(location.hostname) ? document.scripts : []) {
+      const text = script.src ? '' : script.textContent, index = /"(?:currentStep|stepId)":\s*"?(\d+)/.exec(text), total = /"totalSteps?":\s*"?(\d+)/.exec(text);
+      if (index && total && +total[1] >= +index[1] && +index[1] > 0) { told = { index: +index[1], total: +total[1], name: '' }; break; }
+    }
+  }
+  return told;
+}
+
 /** {index, total, name} of the current step, as far as the page tells. */
 export function progress() {
   const active = byId('progressBarActiveStep') ?? all('[aria-current="step"], [aria-current="true"][class*="step" i]').find(visible);
   const text = oneLine(active ? textOf(active) : '');
   const near = /\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(text) ?? /\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(pageText());
-  if (!active && !near) return null;
+  if (!active && !near) return icimsStep();
   let [index, total] = near ? [+near[1], +near[2]] : [0, 0];
   if (!near) {
     const steps = [...(active.parentElement?.children ?? [])].filter(item => item.nodeName === active.nodeName);
@@ -60,7 +75,7 @@ export function nextButton(host = location.hostname) {
 export function applyButton() {
   const manual = byId('applyManually') ?? byId('continueButton');   // the second one opens a draft from an earlier visit
   if (manual) return manual;
-  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| for (this|the) (job|position|role)| manually| here| to this job| without an account| as (a )?guest)?$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
+  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| online| for (this|the) (job|position|role)| manually| here| to this job| without an account| as (a )?guest)?( now| online)?[ »›>→]*$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
   return buttons.find(button => /manually|without an account|guest/i.test(buttonText(button))) ?? buttons[0] ?? null;
 }
 
@@ -81,8 +96,12 @@ export function pageKind(fields) {
   const text = pageText();
   const passwords = fields.filter(field => field.kind === 'password').length;
   if (passwords) {
-    const create = clickable().some(button => /^(create( an| my)? account|sign up|register|create( your)? (login|profile))$/.test(plain(buttonText(button))) && button.nodeName !== 'A');
-    return passwords > 1 || (create && !clickable().some(button => button.nodeName !== 'A' && /^(sign|log) ?in$/.test(plain(buttonText(button))))) ? 'signup' : 'signin';
+    const buttons = clickable().filter(button => button.nodeName !== 'A').map(button => [plain(buttonText(button)), !!closest(button, BAR)]);
+    const create = buttons.some(([text]) => CREATES.test(text)), signIn = buttons.some(([text]) => SIGNS_IN.test(text));
+    // An application that also asks for a password, as on iCIMS: the account is made together with the first page
+    const more = fields.length - passwords, own = buttons.some(([text, bar]) => !bar && (CREATES.test(text) || SIGNS_IN.test(text)));
+    if (fields.some(field => field.kind === 'file') || more > 14 || (more > 3 && !own)) return 'form';
+    return passwords > 1 || (create && !signIn) ? 'signup' : 'signin';
   }
   if (!fields.length && emailSignIn()) return 'choice';
   if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
@@ -123,7 +142,7 @@ export function adders() {
   if (entryButton('experience') || entryButton('education')) return found;
   for (const button of clickable()) {
     const text = plain(buttonText(button));
-    if (!/^(\+ ?)?add\b/.test(text) || text.length > 40) continue;
+    if (!/^(\+ ?)?add\b/.test(text) || text.length > 40 || /\bcurrent\b/.test(text)) continue;   // a job that has ended is no current one
     let kind = /education|school/.test(text) ? 'education' : /experience|employment|job|position/.test(text) ? 'experience' : null;
     if (!kind && /^(\+ ?)?add( another| more)?$/.test(text)) {
       const box = closest(button, '[role="group"], section, fieldset, [class*="education" i], [class*="experience" i], [class*="employment" i]');

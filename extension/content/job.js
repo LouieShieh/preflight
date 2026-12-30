@@ -80,7 +80,13 @@ const SITES = [
     return fromLinkedData(posting) ?? { title: first(document, '.posting-headline h2', '.posting-header h2'), location: first(document, '.posting-categories .location') };
   } },
   { ats: 'Ashby', host: /ashbyhq\.com$/, async read() { return fromLinkedData(document) ?? fromLinkedData(await page(location.pathname.replace(/\/application\/?$/, ''))); } },
-  { ats: 'iCIMS', host: /icims\.com$/ }, { ats: 'SmartRecruiters', host: /smartrecruiters\.com$/ }, { ats: 'Workable', host: /workable\.com$/, async read() {
+  { ats: 'iCIMS', host: /icims\.com$/, async read() {
+    // The page shows everything inside a frame. The data for search engines is on the page around it
+    const [, id, slug = 'job'] = /^\/jobs\/(\d+)(?:\/([^/]+))?/.exec(location.pathname) ?? [];
+    if (!id) return null;
+    const where = `/jobs/${id}/${/^(job|login|candidate)$/.test(slug) ? 'job' : `${slug}/job`}`, found = fromLinkedData(document) ?? await page(where).then(fromLinkedData).catch(() => null);
+    return { ...(found ?? { title: first(document, 'h1') }), url: location.origin + where };
+  } }, { ats: 'SmartRecruiters', host: /smartrecruiters\.com$/ }, { ats: 'Workable', host: /workable\.com$/, async read() {
     const [, company, id] = /^\/([^/]+)\/j\/([^/]+)/.exec(location.pathname) ?? [];
     if (!id) return null;
     const job = await (await fetch(`/api/v2/accounts/${company}/jobs/${id}`)).json();
@@ -115,7 +121,7 @@ export async function readJob(known = {}) {
   const labels = location.hostname.split('.');
   const guess = site ? (labels.length > 2 && !/^(www|jobs|careers|apply|app|boards?|job-boards|hire)$/.test(labels[0]) ? labels[0] : location.pathname.split('/')[1] ?? '') : labels.at(-2) ?? '';
   const job = {
-    url: location.href, ats: site?.ats ?? location.hostname.replace(/^www\./, ''),
+    url: found.url ?? location.href, ats: site?.ats ?? location.hostname.replace(/^www\./, ''),
     company: found.company || first(document, 'meta[property="og:site_name"]') || titleCase(guess),
     title: found.title || first(document, 'h1', 'meta[property="og:title"]') || oneLine(document.title), location: found.location ?? '', places: found.places,
     text: (found.text || textOf(document.querySelector('main, [role="main"], #content') ?? document.body, { skip: node => node.matches(NOT_THE_POSTING) })).slice(0, LIMIT), released: found.released ?? '', pay: found.pay ?? '',
