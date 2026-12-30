@@ -2,7 +2,8 @@
 
 import { oneLine, textOf, visible } from './dom.js';
 import { payIn } from './pay.js';
-import { companyName } from './text.js';
+import { tenant } from './steps.js';
+import { companyName, spelled } from './text.js';
 
 const LIMIT = 20_000;
 const NOT_THE_POSTING = 'form, fieldset, label, button, nav, header, footer, aside, iframe, [role="form"], [role="navigation"]';   // Claude gets this text, so no questions about visas etc.
@@ -43,6 +44,14 @@ export function fromLinkedData(root) {
     return { company: oneLine(posting.hiringOrganization?.name), title: oneLine(posting.title), location: [...new Set(places)].join('; '), text: strip(posting.description), released: day(posting.datePosted), pay: payIn(salary(posting.baseSalary)) };
   }
   return null;
+}
+
+/** The same, written into the page itself: the job pages of companies that use SuccessFactors. */
+export function fromMicrodata(root) {
+  const job = root.querySelector('[itemtype$="schema.org/JobPosting"]'), of = name => job?.querySelector(`[itemprop="${name}"]`), text = name => oneLine(of(name)?.getAttribute('content') ?? of(name)?.textContent);
+  if (!text('title')) return null;
+  const posted = new Date(text('datePosted'));
+  return { company: text('hiringOrganization').replace(/,?\s+(inc|llc|ltd|corp|gmbh|plc)\.?$/i, ''), title: text('title'), location: ['addressLocality', 'addressRegion'].map(text).filter(Boolean).join(', '), text: strip(of('description')?.innerHTML), released: Number.isNaN(+posted) ? '' : posted.toISOString().slice(0, 10) };
 }
 
 async function page(url) {
@@ -100,7 +109,11 @@ const SITES = [
     return { title: oneLine(job.Title), location: oneLine(job.PrimaryLocation), places: [job.PrimaryLocation, ...(job.secondaryLocations ?? []).map(place => place.Name)].filter(Boolean), released: day(job.ExternalPostedStartDate),
       text: strip([job.ExternalDescriptionStr, job.ExternalResponsibilitiesStr, job.ExternalQualificationsStr, job.CorporateDescriptionStr].filter(Boolean).join('<br>')) };
   } },
-  { ats: 'SuccessFactors', host: /successfactors\.(com|eu)$/ }, { ats: 'Taleo', host: /taleo\.net$/ }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
+  { ats: 'SuccessFactors', host: /((successfactors|sapsf)\.(com|eu)|ns2cloud\.com|jobs\.hr\.cloud\.sap|jobs2web\.com)$/, async read() {
+    // career4.successfactors.com belongs to many companies. Their own pages say more, so this is for runs that begin here
+    const [, title = ''] = /^Career Opportunities: (.+?)(?: \(\d+\))?$/.exec(oneLine(document.title)) ?? [], text = first(document, '.jobDisplay', '#jobAppPageTitle');
+    return fromMicrodata(document) ?? { company: spelled(tenant(), text) || titleCase(tenant()), title, text };
+  } }, { ats: 'Taleo', host: /taleo\.net$/ }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
   { ats: 'Jobvite', host: /jobvite\.com$/ }, { ats: 'JazzHR', host: /applytojob\.com$/ }, { ats: 'Recruitee', host: /recruitee\.com$/ }, { ats: 'Teamtailor', host: /teamtailor\.com$/ }, { ats: 'Breezy', host: /breezy\.hr$/, async read() {
     const posting = await page(location.pathname.replace(/\/apply\/?$/, '')), about = /^(.+) at (.+)$/.exec(oneLine(posting.title));
     return { company: about?.[2], title: about?.[1], location: first(posting, '.location span'), text: strip(posting.querySelector('.description')?.innerHTML) };
@@ -112,7 +125,7 @@ export async function readJob(known = {}) {
   const site = SITES.find(({ host }) => host.test(location.hostname));
   let found = null;
   try { found = await site?.read?.(); } catch { /* the site changed; use what is on the page */ }
-  found ??= fromLinkedData(document);
+  found ??= fromLinkedData(document) ?? fromMicrodata(document);
   // An application page of its own usually sits below the page with the posting
   const above = location.pathname.replace(/\/(apply|application|apply-now|new)(\/.*)?$/, '');
   if (!found && above !== location.pathname) { try { found = fromLinkedData(await page(above)); } catch { /* no such page */ } }
