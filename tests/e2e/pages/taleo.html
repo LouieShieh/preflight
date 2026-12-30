@@ -1,0 +1,78 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Acme Careers</title>
+<style>body{font:14px sans-serif;max-width:820px;margin:12px auto} .hidden-audible{position:absolute;left:-9999px} fieldset{margin:8px 0} .row{margin:8px 0}</style></head><body>
+<!-- The way Taleo builds its pages: one form around everything, a new page with the same address for every step, plain input
+     buttons, hidden words inside the labels, lists of places that load one after another, and a phone number it takes in one form only -->
+<form id="ftlform" onsubmit="return false"><div id="main"></div></form>
+<script>
+const main = document.getElementById('main'), $ = id => document.getElementById(id), at = location.pathname.split('/').at(-1), P = 'et-ef-content-ftf-gp-j_id_id16pc9-page_0-';
+const state = JSON.parse(localStorage.state ?? '{}'), keep = change => { localStorage.state = JSON.stringify(Object.assign(state, change)); };
+const go = where => { location.href = where; };
+const must = '<span class="hidden-audible">.&nbsp;</span><span class="hidden-audible">Required</span>';
+const text = (id, label, need = true, type = 'text') => `<div class="row"><label for="${id}">${label}${need ? must : ''}</label> <input type="${type}" id="${id}" name="${id}"></div>`;
+const list = (id, label, options, need = true) => `<div class="row"><label for="${id}">${label}${need ? must : ''}</label> <select id="${id}">${options.map(option => `<option>${option}</option>`).join('')}</select></div>`;
+const press = (id, value) => `<input type="button" id="${id}" value="${value}">`;
+const IAM = '/careersection/iam/accessmanagement/';
+window.sent = Number(localStorage.sent ?? 0);
+
+if (at === 'jobdetail.ftl') {
+  document.title = 'Job Description - Tooling Intern (77)';
+  const line = html => `<div class="contentlinepanel">${html}</div>`;
+  main.innerHTML = `<h1>Job Description</h1><div class="requisitionDescription"><div class="editablesection">${line('Tooling Intern - (77)')}${line(`<b>Description</b><p>${'At Ac Me our interns build the tools that our packers use every day. '.repeat(8)}</p>`)}${line('<b>Primary Location</b>: United States-Maine-Bangor')}${line('<b>Job Posting</b>: Dec 14, 2026, 11:53:38 AM')}</div></div>${press('requisitionDescriptionInterface.UP_APPLY_ON_REQ', 'Apply Online')}`;
+  $('requisitionDescriptionInterface.UP_APPLY_ON_REQ').onclick = () => go(state.in ? 'flow.jsf' : 'jobapply.ftl?job=77');
+}
+if (at === 'jobapply.ftl') {
+  const certify = new URLSearchParams(location.search).has('certify');
+  main.innerHTML = `<h1>Privacy Agreement</h1><p>By registering you allow us to keep your personal information. We may contact you about positions that match your skills and background.${certify ? ' You certify that all your answers are true and complete.' : ''} If you accept, use the button below.</p>${press('x-ContinueButton', 'I Accept')} ${press('x-CancelButton', 'I Decline')}`;
+  $('x-ContinueButton').onclick = () => go(`${IAM}login.jsf`);
+  $('x-CancelButton').onclick = () => go('/declined');
+}
+if (at === 'login.jsf') {
+  main.innerHTML = `<h1>Login</h1>${text('dialogTemplate-dialogForm-login-name1', 'User Name')}${text('dialogTemplate-dialogForm-login-password', 'Password', true, 'password')}<p class="errorMessage" id="wrong"></p>${press('login-defaultCmd', 'Login')} ${press('login-register', 'New User')}`;
+  $('login-register').onclick = () => go('register.jsf');
+  $('login-defaultCmd').onclick = () => { if (state.user && state.user === $('dialogTemplate-dialogForm-login-name1').value && state.password === $('dialogTemplate-dialogForm-login-password').value) { keep({ in: true }); go('/careersection/ex/flow.jsf'); } else $('wrong').textContent = 'The user name or password is incorrect.'; };
+}
+if (at === 'register.jsf') {
+  main.innerHTML = `<h1>New User Registration</h1>${text('u-name', 'User Name')}${text('u-password', 'Password', true, 'password')}${text('u-passwordConfirm', 'Re-enter Password', true, 'password')}${text('u-email', 'Email Address')}${text('u-emailConfirm', 'Re-enter Email Address')}<p class="errorMessage" id="wrong"></p>${press('u-defaultCmd', 'Register')}`;
+  $('u-defaultCmd').onclick = () => {
+    const value = id => $(id).value;
+    if (!value('u-name') || value('u-password').length < 8 || value('u-password') !== value('u-passwordConfirm') || !value('u-email') || value('u-email') !== value('u-emailConfirm')) return void ($('wrong').textContent = 'Please check your entries.');
+    keep({ user: value('u-name'), password: value('u-password'), in: true });
+    go('/careersection/ex/flow.jsf');
+  };
+}
+if (at === 'changeQuestionsAnswers.jsf') main.innerHTML = `<h1>Security Questions</h1>${list('q1', 'Question 1', ['Select One...', 'What was your first pet?'])}${text('a1', 'Answer 1')}${press('q-defaultCmd', 'Save')}`;
+
+// --- The application: one address, and the step is known only to the server -----------------------------------------------------
+const PLACES = { 'United States': ['Maine', 'Maryland'], Canada: ['Ontario'] };
+const job = index => { const id = name => `${P}we-wei-${index}-frm-dv_cs_experience_${name}`, date = (name, label) => `<fieldset><legend><label for="${id(name)}">${label}${must}</label></legend><select id="${id(name)}.month"><option>Month</option>${'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').map(month => `<option>${month}</option>`).join('')}</select> <select id="${id(name)}.year"><option>Year</option>${[2028, 2027, 2026, 2025, 2024].map(year => `<option>${year}</option>`).join('')}</select></fieldset>`;
+  return `<div class="job"><h2>Work Experience ${index + 1}</h2>${text(id('Employer'), 'Employer')}${text(id('JobTitle'), 'Job Title')}<div class="row"><input type="checkbox" id="${id('CurrentEmployer')}"> <label for="${id('CurrentEmployer')}">Current Job</label></div>${date('BeginDate', 'Start Date')}${date('EndDate', 'End Date').replaceAll(must, '')}</div>`; };
+const STEPS = [
+  { name: 'Personal Information', html: () => `${text(`${P}cpi-dv_cs_candidate_personal_info_FirstName`, 'Legal First Name')}${text(`${P}cpi-dv_cs_candidate_personal_info_LastName`, 'Last Name')}${text(`${P}cpi-dv_cs_candidate_personal_info_HomePhone`, 'Home Phone Number')}
+      <fieldset><legend>Place of Residence</legend>${list('place-0', 'Country', ['Not Specified', 'Canada', 'United States'], false)}${list('place-1', 'State/Province', ['Not Specified'], false)}</fieldset>${list('source', 'Source Type', ['Select One...', 'Job Board', 'Company Website'])}`,
+    ready: () => { $('place-0').onchange = event => setTimeout(() => { $('place-1').innerHTML = ['Not Specified', ...(PLACES[event.target.value] ?? [])].map(place => `<option>${place}</option>`).join(''); }, 600); },
+    wrong: () => (/^\(\d{3}\)\d{3}-\d{4}$/.test($(`${P}cpi-dv_cs_candidate_personal_info_HomePhone`).value) ? '' : 'Home Phone Number: enter it as (999)999-9999.') },
+  { name: 'Work Experience', html: () => `<div id="jobs">${job(0)}</div>${press('add', 'Add Work Experience')}`, ready: () => { $('add').onclick = () => $('jobs').insertAdjacentHTML('beforeend', job(document.querySelectorAll('.job').length)); } },
+  { name: 'Application Questionnaire', html: () => `<div class="questionnaire"><fieldset class="possibleanswers"><legend><label><span class="index">1. </span><span class="description">Have you worked for Ac Me before?</span><span class="hidden-audible">Required</span></label></legend><label><input type="radio" name="q-0-qr" value="Yes"> Yes</label> <label><input type="radio" name="q-0-qr" value="No"> No</label></fieldset></div>` },
+  { name: 'Attachments', html: () => `<p>Attached files:</p><ul>${(state.files ?? []).map(file => `<li>${file}</li>`).join('')}</ul><div class="row"><label for="upload">Select the resume to attach</label> <input type="file" id="upload"> ${press('attach', 'Attach')}</div>`,
+    ready: () => { $('attach').onclick = () => { keep({ files: [...(state.files ?? []), $('upload').files[0].name] }); setTimeout(() => location.reload(), 300); }; } },
+  { name: 'Diversity', html: () => `${list('eeo-gender', 'Gender', ['Not Specified', 'Male', 'Female'], false)}${list('eeo-race', 'Race', ['Not Specified', 'Asian', 'White', 'I do not wish to provide this information'], false)}<input type="checkbox" id="x-sendMeJobs-1">` },
+  { name: 'eSignature', html: () => `<p>By typing my name I certify that everything is true.</p>${text('sign', 'Please enter your full name')}`, wrong: () => ($('sign').value ? '' : 'Please enter your full name.') },
+  { name: 'Review and Submit', html: () => '<p>Read everything again before you send it.</p>', final: true },
+];
+if (at === 'flow.jsf') {
+  const step = STEPS[state.step ?? 0];
+  if (state.step === 99) main.innerHTML = '<h1>Process completed</h1><p>We look forward to reading it.</p>';
+  else {
+    main.innerHTML = `<h1>${step.name}</h1><div id="page">${step.html()}</div>${step.final ? press('submitCmdBottom', 'Submit') : press('et-ef-content-ftf-saveContinueCmdBottom', 'Save and Continue')}`;
+    step.ready?.();
+    if (step.final) $('submitCmdBottom').onclick = event => { if (!event.isTrusted) localStorage.sent = Number(localStorage.sent ?? 0) + 1; else { keep({ step: 99 }); location.reload(); } };
+    else $('et-ef-content-ftf-saveContinueCmdBottom').onclick = () => {
+      const wrong = step.wrong?.() || [...$('page').querySelectorAll('.row')].filter(row => row.querySelector('label .hidden-audible') && ['', 'Select One...'].includes(row.querySelector('input, select').value)).map(row => `${row.querySelector('label').firstChild.nodeValue}: this field is required.`)[0];
+      if (wrong) return void ($('page').insertAdjacentHTML('beforebegin', `<div class="errorMessage">Errors occurred on this page. ${wrong}</div>`));
+      const values = [...$('page').querySelectorAll('input:not([type=button]):not([type=file]), select')].map(field => (field.type === 'radio' ? (field.checked ? field.value : null) : field.type === 'checkbox' ? field.checked : field.value)).filter(value => value !== null);
+      keep({ step: (state.step ?? 0) + 1, saved: { ...state.saved, [step.name]: values } });
+      location.reload();
+    };
+  }
+}
+</script></body></html>

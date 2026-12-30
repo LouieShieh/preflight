@@ -130,8 +130,8 @@ extension needs it, and only this extension may talk to it.
 
 - Tried with made-up data on live forms from Greenhouse, Lever, Ashby, Workable, Breezy, JazzHR, Recruitee, Jobvite,
   Dayforce and BambooHR, with sending blocked. On live Workday sites it has been tried up to the sign-up page; what comes
-  after needs an account and has only been tested on a copy. The same goes for the whole of iCIMS and
-  SuccessFactors. Taleo is untested.
+  after needs an account and has only been tested on a copy. The same goes for the whole of iCIMS, SuccessFactors and
+  Taleo.
 - It doesn't get around bot checks. SmartRecruiters and Rippling often show one before the form.
 - Some sites don't allow automated filling. Check their terms, and read what you send: it goes out under your name.
 - Accounts need the macOS keychain.
