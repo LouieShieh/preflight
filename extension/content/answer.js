@@ -323,6 +323,7 @@ function byKey(key, field, context) {
     case 'address.type': return choose(pickers.pick(options, 'Home', 'Current', 'Primary', 'Permanent', 'Residential', 'Mailing', 'Present'));
     case 'address.since': return field.required ? { ask: 'Your profile does not say since when you live there.' } : { skip: 'Not in your profile' };
     case 'address.postal_extension': return { skip: 'Not needed' };
+    case 'account.security': return { ask: 'This protects the account. Choose it yourself, and remember it.' };
     case 'account.code': return { ask: 'The site has sent you this code. Type it in yourself.' };
     case 'address.line2': case 'address.county': return text(get(key)) ?? { skip: 'Not in your profile' };
     case 'address.line1':

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { SENSITIVE, classify, forbidsAi, isSensitive, onlyTerms } from '../../extension/content/match.js';
+import { SENSITIVE, classify, forbidsAi, isSensitive, onlyTerms, plainStatement } from '../../extension/content/match.js';
 
 // Questions from real application forms, with the company names changed.
 const CASES = {
@@ -167,4 +167,17 @@ test('who may see the profile and who may write is not the same question as the 
   assert.equal(classify({ label: 'Make My Profile Visible to:', kind: 'radio' }), 'consent.visible');
   assert.equal(classify({ label: 'Hear more about career opportunities', kind: 'checkbox' }), 'consent.pool');
   assert.equal(classify({ label: 'How did you hear about this career opportunity?', kind: 'select' }), 'history.source');
+});
+
+test('the source of an application', () => {
+  for (const label of ['Source', 'Source Type', 'How did you hear about us?']) assert.equal(classify({ label, kind: 'select' }), 'history.source', label);
+  assert.notEqual(classify({ label: 'Source control you have used', kind: 'text' }), 'history.source');
+});
+
+test('a page with nothing but a statement', () => {
+  assert.ok(plainStatement('By registering you allow us to keep your personal information. We may contact you about positions that match your skills and background.'));
+  assert.ok(!plainStatement('We keep your personal information. I certify that my answers are true and complete.'));
+  assert.ok(!plainStatement('We keep your personal data and may run a background check.'));
+  assert.ok(!plainStatement('Any dispute about your personal data goes to arbitration.'));
+  assert.ok(!plainStatement('Employment is at will.'), 'says nothing about data');
 });

@@ -1,6 +1,6 @@
 // Where are we in the application, and which button leads on?
 
-import { all, closest, oneLine, textOf, visible } from './dom.js';
+import { all, closest, onTaleo, oneLine, textOf, visible } from './dom.js';
 import { buttonText, isFinal, sends } from './guard.js';
 import { plain } from './text.js';
 import { entryForm } from './scan.js';
@@ -39,12 +39,26 @@ function icimsStep() {
   return told;
 }
 
+/** Every page of a Taleo application has the same address, and only its heading tells them apart. */
+function taleoStep() {
+  if (!onTaleo() || !/\/(flow\.jsf|jobapply\.ftl)$/.test(location.pathname)) return null;
+  const name = all('h1').filter(visible).map(heading => oneLine(textOf(heading))).filter(text => text && !/^(errors occurred|authentication|welcome)/i.test(text)).at(-1);
+  return name ? { index: 0, total: 0, name } : null;
+}
+
+/** Taleo shows a statement before the sign-in, with nothing on the page but the choice to accept or decline it: the button that accepts. */
+export function agreement() {
+  if (!onTaleo()) return null;
+  const say = pattern => clickable().find(button => pattern.test(plain(buttonText(button))));
+  return (say(/^(i )?(decline|disagree|do not (accept|agree))$/) && say(/^(i )?(accept|agree)$/)) || null;
+}
+
 /** {index, total, name} of the current step, as far as the page tells. */
 export function progress() {
   const active = byId('progressBarActiveStep') ?? all('[aria-current="step"], [aria-current="true"][class*="step" i]').find(visible);
   const text = oneLine(active ? textOf(active) : '');
   const near = /\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(text) ?? /\bstep\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(pageText());
-  if (!active && !near) return icimsStep();
+  if (!active && !near) return icimsStep() ?? taleoStep();
   let [index, total] = near ? [+near[1], +near[2]] : [0, 0];
   if (!near) {
     const steps = [...(active.parentElement?.children ?? [])].filter(item => item.nodeName === active.nodeName);
@@ -124,9 +138,12 @@ export function pageKind(fields) {
   if (fields.length <= 6 && VERIFY.test(text) && (fields.length || !applyButton()) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
   if (VERIFY.test(text) && fields.some(isCode) && fields.filter(field => !isCode(field)).length < 3) return 'verify';
   const apply = applyButton();
+  if (onTaleo() && /\/changeQuestionsAnswers\.jsf$/i.test(location.pathname)) return 'security';
+  if (onTaleo() && all('h1').some(heading => visible(heading) && /^process completed/i.test(oneLine(textOf(heading))))) return 'done';
   if (fields.length <= 1 && DONE.test(text) && (!apply || closest(apply, BAR))) return 'done';
   if (byId('applyManually')) return 'job';
   if (fields.length > 1) return 'form';
+  if (!fields.some(field => field.required) && agreement()) return 'agreement';
   const next = nextButton();
   if (fields.length === 1) return applyButton() && (!next?.sure || next.button === applyButton()) ? 'job' : 'form';
   if (next?.final && !applyButton()) return 'review';

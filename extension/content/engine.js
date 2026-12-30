@@ -3,13 +3,13 @@
 import { EXISTS, acceptStatement, complaints, loginFor, signIn, signUp } from './account.js';
 import { answer, assign, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
-import { inside, oneLine, settled, sleep, until } from './dom.js';
+import { inside, oneLine, settled, sleep, textOf, until } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
 import { readJob } from './job.js';
-import { classify, forbidsAi } from './match.js';
+import { classify, forbidsAi, plainStatement } from './match.js';
 import { decline, isCallingCode, levelOf, pick, pickSimilar, real } from './options.js';
-import { adders, applyButton, botCheck, cards, emailSignIn, entryButton, expandButton, nextButton, pageErrors, pageKind, pageText, progress, saveButton } from './steps.js';
-import { current, editing, entryForm, scan, uploaded } from './scan.js';
+import { adders, agreement, applyButton, botCheck, cards, emailSignIn, entryButton, expandButton, nextButton, pageErrors, pageKind, pageText, progress, saveButton } from './steps.js';
+import { current, editing, entryForm, optionsOf, scan, uploaded } from './scan.js';
 import { bare, formatDate, overlap, plain } from './text.js';
 import { fill, like, readOptions } from './widgets.js';
 
@@ -210,6 +210,18 @@ export class Engine {
     if (this.phase === 'submitting') { this.phase = 'ready'; }   // the site sent us back to the form
     if (kind === 'blocked') return this.say('needs_you', 'This site wants to check that you are human. Do that, and Preflight goes on after it.');
     if (kind === 'verify') return this.say('needs_you', 'The site sent you an email or a code. Confirm it, and Preflight goes on after that.');
+    if (kind === 'security') return this.say('needs_you', 'Choose the security questions of your account and their answers yourself, and remember them. Preflight goes on after that.');
+    if (kind === 'agreement') {
+      const accept = agreement(), times = (this.tries.agreed ?? 0) + 1;
+      // A statement that also certifies something is a signature
+      if (!this.settings.accept_terms || times > 2 || !plainStatement(textOf(accept.form ?? document.body))) return this.say('needs_you', `Read the statement on this page and press ${buttonText(accept)} if you agree. Preflight goes on after that.`);
+      this.tries = { ...this.tries, agreed: times };
+      this.report({ tries: this.tries, leaving: true });
+      pressNext(accept);
+      await until(() => !accept.isConnected, 10_000, 200);
+      this.nudge = true;
+      return;
+    }
     if (kind === 'choice') {
       const before = this.signature(fields);
       this.say('working', 'Signing in');
@@ -475,6 +487,11 @@ export class Engine {
       if (this.isTouched(field)) { this.note(field, 'yours', { value: current(field) }); continue; }
       if (existing?.value && existing.status === 'filled' && plain(current(field)) === plain(existing.value)) continue;   // done on an earlier visit
       if (saved[id]?.score !== 1 && this.settledAlready(field)) { this.note(field, 'filled', { source: 'profile', value: current(field) }); continue; }
+      // Taleo gets the list of states only once the country is chosen
+      if (field.kind === 'select' && !field.part) {
+        const listed = () => real(optionsOf(field.element));
+        if (listed().length || await until(() => listed().length, 2500)) field = this.find(id) ?? field;
+      }
       const decision = await this.decide(field, saved[id]);
       if (decision === 'open') open.push(field);
       else if (decision === 'letter') letters.push(field);
@@ -577,8 +594,8 @@ export class Engine {
         const file = typeof result.file === 'string' ? await this.document({ document: result.file }) : result.file, there = uploaded(field.element);
         // A second upload would not replace the first one but send both
         if (typeof result.file === 'string' && there.includes(file.name)) return this.note(field, 'filled', { source, note, value: now, ...more });
-        // iCIMS reads the page again after an upload, and may write the name of the file differently
-        if (typeof result.file === 'string' && there.length && this.tries.files?.[field.key] === file.name) return this.note(field, 'filled', { source, note, value: now, ...more });
+        // iCIMS and Taleo read the page again after an upload, and may write the name of the file differently
+        if (typeof result.file === 'string' && (there.length || pageText().includes(file.name)) && this.tries.files?.[field.key] === file.name) return this.note(field, 'filled', { source, note, value: now, ...more });
         this.tries = { ...this.tries, files: { ...this.tries.files, [field.key]: file.name } };
         this.report({ tries: this.tries, leaving: true });
         if (there.length && field.element.nodeName === 'INPUT') note = `Also attached from before: ${there.join(', ')}. Remove it if it should not be sent.`;

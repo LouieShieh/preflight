@@ -38,6 +38,7 @@ export const RULES = [
   rule('consent.sign', /\b(e-?|electronic )?signature\b|\bsign (here|below)\b|(type|print|enter) your (full )?(legal )?name (to|as|below|if)|by typing my name/),
   rule('consent.agree', /^i (have )?(read|reviewed|understand|agree|certif|acknowledge|consent|attest|confirm|declare|hereby|authorize)|do you (agree|attest|consent|acknowledge)|by (checking|clicking|submitting|signing|ticking)|privacy\b|terms (and|&|of) (conditions|use|service)|acknowledg|applicant (statement|certification)|gdpr|data (processing|protection|retention)|personal data|certification statement|arbitration|non-?disclosure|code of conduct|\bi understand that\b|false statement|strict(est)? confiden/),
 
+  rule('account.security', /\b(security|secret) (question|answer)|maiden name/, { not: /cyber|clearance/ }),
   rule('account.code', /\b(verification|one-?time|confirmation) (pass)?(code|pin)\b|^(enter |type )?(the |your )?(code|pin|otp|passcode)( digit)?( ?\d)?$/, { kinds: TEXT }),
 
   // --- Work authorization. The order matters: "authorized to work ... without sponsorship" is about sponsorship. --------
@@ -78,7 +79,7 @@ export const RULES = [
   rule('history.relatives', /\brelatives?\b|\brelated to (any|an?|some)(one|body)?\b|family members?/, { kinds: CHOICE, not: /relative to|health care/ }),
   rule('history.knows', /\bknow ((any|some)(one|body)\b(.*\b(work|employ)| (at|from|in|within)\b)|any ((current|former|past|present|or) )*employees?\b)/, { kinds: CHOICE }),
   rule('history.applied_before', /\bfiled an application\b.*\bbefore\b|(previously|ever|before|already|last \d+|within the (last|past))\b.*\bappl(y|ied)\b|\bappl(y|ied)\b.*(before|previously|in the past|(past|last) \d+)/),
-  rule('history.source', /how (did|have|do) you (first |originally |initially )?(hear|learn|find|come across|discover)|where did you (first |originally |initially )?(hear|find|learn|see)|(referral|application|candidate|recruit\w*) source|^source$|heard about us/, { not: /in more detail|please (explain|elaborate)|who (referred|told)|find (the|this) (interview|process)/ }),
+  rule('history.source', /how (did|have|do) you (first |originally |initially )?(hear|learn|find|come across|discover)|where did you (first |originally |initially )?(hear|find|learn|see)|(referral|application|candidate|recruit\w*) source|^source( type)?$|heard about us/, { not: /in more detail|please (explain|elaborate)|who (referred|told)|find (the|this) (interview|process)/ }),
   rule('history.references', /\b(professional |work |personal )?references?\b.*\b(name|contact|phone|e-?mail|list|provide)|(name|contact|phone|e-?mail|list|provide)\b.*\breferences?\b/, { kinds: TEXT, not: /reference (number|code|id)|job reference/ }),
   rule('history.referred', /\breferr(ed|al)\b/, { kinds: CHOICE }),
   rule('history.referrer', /\b(who|name|someone|anyone|employee|person)\b.*\brefer(red|ral|rer|ring)?\b|\brefer(red|ral|rer)\b.*\b(by|name|who)\b/, { kinds: TEXT }),
@@ -215,6 +216,10 @@ export function onlyTerms(field) {
   const text = plain([field.label, ...(field.options ?? []), field.help].filter(Boolean).join(' \n '));
   return TERMS.test(text) && !MORE_THAN_TERMS.test(text);
 }
+
+/** The same for a page with a long statement, where single words such as "background" mean little. */
+export const plainStatement = text => /privacy|personal (data|information)/i.test(text)
+  && !/\bcertif(y|ies)\b|\battest\b|true,? (and|or|complete|correct)|(accurate|correct) and|arbitrat|background (check|investigat|screen)|(credit|consumer) report|\bdrug|\bat[- ]will\b|liabilit|\bwaive|signature|non-?disclosure/i.test(text);
 
 /** Questions Claude must never answer: a blank here goes to the user. Keep in step with SENSITIVE in writer.py. */
 export const SENSITIVE = /\bssn\b|social security|date of birth|birth ?date|passport|driver'?s? licen[cs]e|bank account|routing number|sponsor|visa\b|\bh-?1-?b\b|\bf-?1\b|work authori[sz]ation|authori[sz]ed to work|right to work|permanent residen|green card|(work|residence) (permit|pass)|citizen|nationalit|immigration|\bu\.?s\.? person|export control|\bitar\b|clearance|\bcuba\b|sanctioned|convict|felony|misdemeanor|criminal|arrested|\brace\b|ethnic|hispanic|gender|\bsex\b|sexual orientation|transgender|\bpronouns?\b|veteran|disabilit|accommodation|non-?compete|certify|attest|electronic signature|\bsignature\b|acknowledge|consent|terms (and|&|of)/i;
