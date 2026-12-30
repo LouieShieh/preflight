@@ -128,3 +128,6 @@ export function referenced(element, attribute) {
   const root = element.getRootNode();
   return (element.getAttribute(attribute) ?? '').split(/\s+/).filter(Boolean).map(id => root.getElementById?.(id)).filter(Boolean);
 }
+
+/** Taleo has ways of its own in many places. */
+export const onTaleo = () => /(^|\.)taleo\.net$/.test(location.hostname);

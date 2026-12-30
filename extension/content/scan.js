@@ -1,6 +1,6 @@
 // Finds the questions on the page: which control, what it asks, what the choices are.
 
-import { all, ancestors, closest, inside, oneLine, parent, referenced, textOf, visible, walk, workdayPrompt } from './dom.js';
+import { all, ancestors, closest, inside, onTaleo, oneLine, parent, referenced, textOf, visible, walk, workdayPrompt } from './dom.js';
 import { real } from './options.js';
 import { plain } from './text.js';
 
@@ -98,8 +98,11 @@ function buttonPairs(root) {
 // --- Labels --------------------------------------------------------------------------------------------------------------------
 
 /** The label the page itself ties to a control. without: elements that label something bigger, such as the whole question. */
+/** On Taleo the number of a question and a hidden "Required" are part of its label. */
+const unspoken = node => node.matches('.questionnaire .index, .hidden-audible') && /^\W*(required|\d+)?\W*$/i.test(node.textContent);
+
 function ownLabel(element, without = []) {
-  const skip = node => node === element || node.matches('ul, [role="listbox"], .dropdown-container');
+  const skip = node => node === element || node.matches('ul, [role="listbox"], .dropdown-container') || unspoken(node);
   const sources = referenced(element, 'aria-labelledby').filter(node => node !== element);
   const pointed = oneLine((sources.some(node => !without.includes(node)) ? sources.filter(node => !without.includes(node)) : sources).map(node => textOf(node, { skip })).join(' '));
   if (pointed) return pointed;
@@ -115,7 +118,7 @@ function ownLabel(element, without = []) {
 
 function groupLabel(box) {
   const legend = box.matches('fieldset') && box.querySelector(':scope > legend');
-  if (legend) return oneLine(textOf(legend));
+  if (legend) return oneLine(textOf(legend, { skip: unspoken }));
   return box.hasAttribute('aria-labelledby') || box.hasAttribute('aria-label') ? ownLabel(box) : null;
 }
 
@@ -190,6 +193,8 @@ function sectionOf(element) {
   if (form) return { kind: /\b(school|degree|major|graduat)/i.test(textOf(form)) ? 'education' : 'experience', index: editing.entry, form: true };
   const numbered = /^(school|degree|discipline|start|end|company|title|current)\b[\w-]*?--?(\d+)$/.exec(element.id ?? '');
   if (numbered) return { kind: /^(company|title|current)/.test(numbered[1]) || /company/.test(element.id) ? 'experience' : 'education', index: +numbered[2] };
+  const taleo = /-(\d+)-frm[-:]dv_cs_(experience|education)_/.exec(element.id ?? '');
+  if (taleo) return { kind: taleo[2], index: +taleo[1] };
   for (const up of [...ancestors(element)].slice(0, 18)) {
     // <form id="workHistory-1">, one for each job
     const record = /^(work-?history|work-?experience|employment(-?history)?|education(-?history)?)[-_]?(\d+)$/i.exec(up.id ?? '');
@@ -273,12 +278,14 @@ const starred = wrapper => [...wrapper.querySelectorAll('[class*="required" i]')
 
 const required = (elements, wrapper, label) => starred(wrapper) || elements.some(element => element.required || element.getAttribute('aria-required') === 'true'
     || (element.nodeName === 'BUTTON' && /\srequired$/i.test(element.getAttribute('aria-label') ?? '')))
+  || [...wrapper.querySelectorAll('.hidden-audible')].some(mark => /^\W*required\W*$/i.test(mark.textContent)) || !!wrapper.querySelector('img.requiredimg')
   || /[*✱]|\(required\)/i.test(label) || wrapper.getAttribute('aria-required') === 'true' || !!wrapper.querySelector('[aria-required="true"]')
   || [...wrapper.querySelectorAll('label, legend, [class*="label" i], [class*="title" i]')].slice(0, 4)
     .some(element => /required/i.test(element.className) || getComputedStyle(element, '::after').content.includes('*'));
 
 function partOf(element) {
-  const words = [element.getAttribute('aria-label'), element.placeholder, /dateSection(Month|Day|Year)/i.exec(element.getAttribute('data-automation-id') ?? '')?.[1]];
+  const words = [element.getAttribute('aria-label'), element.placeholder, /dateSection(Month|Day|Year)/i.exec(element.getAttribute('data-automation-id') ?? '')?.[1],
+    element.nodeName === 'SELECT' ? /\.(month|day|year)$/.exec(element.id)?.[1] : ''];
   for (const [part, pattern] of Object.entries(PARTS)) if (words.some(word => pattern.test(plain(word)))) return part;
   return undefined;
 }
@@ -287,6 +294,8 @@ const SIGNING = /\be-?sign(ature|ing|ed)?\b|\belectronic(ally)? sign|^signature\
 
 /** Is this box in the part of the page where the application is signed? There a name is a signature. */
 function inSignature(element) {
+  // A page for the signature alone: "eSignature" on Taleo, where one form is around everything
+  if (all('h1').some(heading => visible(heading) && /^(your )?(e-?signature|electronic signature|signature)( page)?$/i.test(oneLine(textOf(heading))))) return true;
   for (const up of [...ancestors(element)].slice(0, 14)) {
     if (up.matches('form, body, main')) return false;
     if (!up.matches('fieldset, section, [role="region"], [role="group"], [class*="esign" i], [class*="signature" i]')) continue;
@@ -350,7 +359,7 @@ export function scan(root = document) {
       const button = first.type === 'file' ? menuButton(first) : null;
       raw = button ? button.getAttribute('attachment-label') : (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
         ?? usable(first.placeholder) ?? (first.nodeName === 'BUTTON' ? usable(oneLine(first.textContent)) : null) ?? labelBefore(wrapper, parent(wrapper)) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
-      if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
+      if (first.nodeName === 'SELECT') field.options = optionsOf(first);
     }
     field.kind = kind;
     field.label = cleanLabel(raw).slice(0, 700);
@@ -360,6 +369,7 @@ export function scan(root = document) {
       if (thing) field.label = `${thing} ${field.label.toLowerCase()}`;
     }
     if (first.type === 'file') field.label = field.label.replace(/(?<=\S)\s+(choose (a )?file|no file (chosen|selected)|browse)\b.*$/i, '');
+    if (first.type === 'file' && onTaleo() && !/cover|transcript|portfolio|sample/i.test(field.label)) field.label = 'Resume';   // one box for all documents
     const described = referenced(first, 'aria-describedby').map(node => textOf(node)).join(' ');
     field.hint = oneLine([first.placeholder, described].filter(Boolean).join(' ')).slice(0, 400);
     field.help = oneLine(textOf(wrapper, { skip: node => elements.some(element => node === element || inside(element, node) && node.matches('label')) })).slice(0, 900);
@@ -403,11 +413,17 @@ export function uploaded(element) {
 }
 
 /** What the field holds now, as text. Empty when unanswered. */
+/** Taleo's lists start with "Not Specified", which is no answer but what they show before there is one. */
+const unanswered = option => option?.index === 0 && /^not specified$/i.test(oneLine(option.textContent));
+export const optionsOf = select => [...select.options].filter(option => !unanswered(option)).map(option => oneLine(option.textContent));
+
 export function current(field) {
   const { element, elements, kind } = field;
   if (kind === 'file') return (element.files?.length ? [...element.files].map(file => file.name) : uploaded(element)).join(', ');
   if (kind === 'password') return element.value ? '••••••••' : '';   // never the password itself: what this returns is kept and shown
   if (kind === 'checkbox') return isOn(element) ? 'checked' : '';
+  if (kind === 'select' && unanswered(element.selectedOptions[0])) return '';
+  if (kind === 'select' && field.part && /^(day|month|year)$/i.test(oneLine(element.selectedOptions[0]?.textContent))) return '';
   if (kind === 'select') return element.value === '' ? '' : real([oneLine(element.selectedOptions[0]?.textContent)])[0] ?? '';
   if (element.nodeName === 'SELECT') return [...element.selectedOptions].map(option => oneLine(option.textContent)).join(', ');
   if (['radio', 'checkboxes', 'buttons'].includes(kind)) return real(elements.map((option, index) => (isOn(option) ? field.options[index] : null)).filter(Boolean)).join(', ');

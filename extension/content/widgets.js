@@ -1,7 +1,7 @@
 // Puts an answer into a control the way a person would, then checks that the page took it.
 
-import { all, closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible, workdayPrompt } from './dom.js';
-import { press } from './guard.js';
+import { all, ancestors, closest, inside, onTaleo, oneLine, parent, referenced, settled, sleep, textOf, until, visible, workdayPrompt } from './dom.js';
+import { press, pressNext } from './guard.js';
 import { pick, pickSimilar, real } from './options.js';
 import { chips, current, isOn, uploaded } from './scan.js';
 import { plain } from './text.js';
@@ -61,6 +61,8 @@ async function fillText(field, value) {
   if (element.type === 'number') text = text.replace(/[^\d.-]/g, '');
   // A phone box that already shows "+1" reads 240-555-0100 as a number in Equatorial Guinea (+240)
   if (/^\+\d{1,3}\s*$/.test(element.value) && /^\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}$/.test(text)) text = `+1${text.replace(/\D/g, '')}`;
+  // Taleo turns every other way to write a phone number down, but only after the page is sent
+  if (onTaleo() && /Phone|Cell|Mobile/.test(element.id)) text = text.replace(/^(?:\+?1[ .-]?)?\(?(\d{3})\)?[ .-]?(\d{3})[ .-]?(\d{4})$/, '($1)$2-$3');
   type(element, text);
   leave(element);
   await sleep(30);
@@ -343,6 +345,12 @@ async function fillFile(field, file) {
   const stem = plain(file.name).slice(0, 20);
   const took = await until(() => element.files?.[0]?.name === file.name || (wrapper.isConnected && plain(textOf(wrapper)).includes(stem)), 3000);
   if (!took) throw new FillError('The page did not keep the file.');
+  // On Taleo it is only sent with a press on "Attach"
+  const attach = onTaleo() && [...ancestors(element)].slice(0, 12).map(up => all('input[type="button"], button', up).find(button => /^(attach|upload)$/i.test(oneLine(button.value || textOf(button))) && visible(button))).find(Boolean);
+  if (attach) {
+    pressNext(attach);
+    if (!await until(() => (document.body.innerText ?? '').includes(file.name), 20_000, 200)) throw new FillError('The site did not take the file.');
+  }
   await settled(300, 4000);
 }
 

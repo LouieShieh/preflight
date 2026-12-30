@@ -175,3 +175,7 @@ test('a calling code and an agreement', () => {
 test('an entry that says "No Selection" is no answer', () => {
   assert.deepEqual(o.real(['No Selection', 'Female', 'Male']), ['Female', 'Male']);
 });
+
+test('declining with "Not Specified"', () => {
+  assert.equal(o.decline(['Male', 'Female', 'Not Specified']), 'Not Specified');
+});
