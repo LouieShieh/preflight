@@ -78,7 +78,7 @@ claude auth login          # 只有起草功能才需要
 ## 局限
 
 - 用假资料在真实表单上试过（禁止发送）：Greenhouse、Lever、Ashby、Workable、Breezy、JazzHR、Recruitee、Jobvite、
-  Dayforce、BambooHR。真实的 Workday 网站试到了注册页，后面的部分要有账号，只在仿制页面上测过。iCIMS、SuccessFactors、Taleo 没有测过。
+  Dayforce、BambooHR。真实的 Workday 网站试到了注册页，后面的部分要有账号，只在仿制页面上测过。iCIMS 整个流程也只在仿制页面上测过。SuccessFactors 和 Taleo 没有测过。
 - 不会绕过人机验证。SmartRecruiters 和 Rippling 经常在表单之前就有验证。
 - 有些网站不允许自动填写，用之前看一下它们的条款。提交前请通读，因为是用你的名字交出去的。
 - 自动建账号需要 macOS 钥匙串。
