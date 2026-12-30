@@ -2,7 +2,7 @@
 
 import { noticeTyping } from './guard.js';
 import { scan } from './scan.js';
-import { pageKind, tenant } from './steps.js';
+import { pageKind, progress, tenant } from './steps.js';
 import { Engine } from './engine.js';
 
 let engine = null;
@@ -42,8 +42,9 @@ function reporter() {
 
 const commands = {
   probe() {
-    const fields = scan();
-    return { fields: fields.length, kind: pageKind(fields), url: location.href, running: !!engine && !engine.stopped };
+    const about = { fields: 0, kind: 'other', url: location.href, step: '', running: !!engine && !engine.stopped };
+    // A page that can't be read is still the one to go on with: starting there tells the user what is wrong
+    try { const fields = scan(); return { ...about, fields: fields.length, kind: pageKind(fields), step: progress()?.name ?? '' }; } catch { return about; }
   },
   start({ saved, resuming }) {
     // Start pressed while the page was still loading: the run it began and the one to be resumed are the same
