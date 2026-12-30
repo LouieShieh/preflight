@@ -221,6 +221,9 @@ function byKey(key, field, context) {
       if (!options) return { checked: true };
       if (agree) return field.kind === 'checkboxes' ? { choices: [agree] } : { choice: agree };
     }
+    // Being found by other recruiters is for those who want to hear of other jobs
+    if (key === 'consent.visible') return choose((options ?? []).find(option => (get('history.talent_pool') === true ? /\b(any|all)\b/i : /\bonly\b.*\b(appl|jobs?)/i).test(option)));
+    if (key === 'consent.pool' && field.kind === 'checkbox' && get('history.talent_pool') !== undefined) return { checked: get('history.talent_pool') === true };
     const saved = { 'consent.sms': 'history.sms', 'consent.pool': 'history.talent_pool' }[key];
     if (!saved || field.kind === 'checkbox') return { ask: 'Please read this and answer it yourself.' };
     return yesNo(get(saved), field) ?? (key === 'consent.sms' && options ? choose(pickers.pickChannel(options, get(saved))) : null);

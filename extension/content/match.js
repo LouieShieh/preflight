@@ -33,7 +33,8 @@ export const RULES = [
 
   // --- Agreements and signatures ---------------------------------------------------------------------------------------
   rule('consent.sms', /\bsms\b|(text messag\w*|\btexts\b).*(consent|agree|receiv|opt|recruit|interview|update)|(consent|agree|receiv|opt)\w*.*text messag/, { not: /verification code/ }),
-  rule('consent.pool', /talent (community|network|pool)|(future|other|similar) (opportunit|opening|role|position|job)\w*.*(consider|contact|notif|keep|email|interest)|(consider|contact|notif|keep)\w*.*(future|other|similar) (opportunit|opening|role|position|job)|job alerts?|marketing (email|communication)/, { kinds: CHOICE, not: /salary|location|office/ }),
+  rule('consent.pool', /talent (community|network|pool)|(future|other|similar) (opportunit|opening|role|position|job)\w*.*(consider|contact|notif|keep|email|interest)|(consider|contact|notif|keep)\w*.*(future|other|similar) (opportunit|opening|role|position|job)|job alerts?|marketing (email|communication)|hear more about .{0,20}(career|job) opportunit|new job posting/, { kinds: CHOICE, not: /salary|location|office/ }),
+  rule('consent.visible', /\bmy profile visible\b|visib\w+ of my profile|profile visibility/, { kinds: CHOICE }),
   rule('consent.sign', /\b(e-?|electronic )?signature\b|\bsign (here|below)\b|(type|print|enter) your (full )?(legal )?name (to|as|below|if)|by typing my name/),
   rule('consent.agree', /^i (have )?(read|reviewed|understand|agree|certif|acknowledge|consent|attest|confirm|declare|hereby|authorize)|do you (agree|attest|consent|acknowledge)|by (checking|clicking|submitting|signing|ticking)|privacy\b|terms (and|&|of) (conditions|use|service)|acknowledg|applicant (statement|certification)|gdpr|data (processing|protection|retention)|personal data|certification statement|arbitration|non-?disclosure|code of conduct|\bi understand that\b|false statement|strict(est)? confiden/),
 
@@ -169,7 +170,7 @@ const SECTIONS = {
 
 /** The rule key for a field, or null for an open question. field: {label, kind, section?} */
 export function classify(field) {
-  const label = plain(field.label);
+  const label = plain(field.label).replace(/\s*:$/, '');
   if (!label) return null;
   if (field.section) {
     const found = SECTIONS[field.section.kind]?.find(([, pattern]) => pattern.test(label));

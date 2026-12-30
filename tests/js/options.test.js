@@ -171,3 +171,7 @@ test('a calling code and an agreement', () => {
   assert.equal(o.pickAgree(['I agree', 'I do not agree']), 'I agree');
   assert.equal(o.pickAgree(['Maybe', 'Later']), null);
 });
+
+test('an entry that says "No Selection" is no answer', () => {
+  assert.deepEqual(o.real(['No Selection', 'Female', 'Male']), ['Female', 'Male']);
+});

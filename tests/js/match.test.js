@@ -158,3 +158,13 @@ test('codes and what a postal code is not', () => {
   assert.equal(text('Country code'), 'contact.phone_country');
   assert.ok(isSensitive({ label: 'Verification code', kind: 'text' }), 'Claude is never asked for a code');
 });
+
+test('a colon at the end of a label changes nothing', () => {
+  for (const [label, key] of [['Country/Region of Residence:', 'address.country'], ['City :', 'address.city'], ['First Name:', 'name.first'], ['Country/Region Code:', 'contact.phone_country']]) assert.equal(classify({ label, kind: 'text' }), key, label);
+});
+
+test('who may see the profile and who may write is not the same question as the terms', () => {
+  assert.equal(classify({ label: 'Make My Profile Visible to:', kind: 'radio' }), 'consent.visible');
+  assert.equal(classify({ label: 'Hear more about career opportunities', kind: 'checkbox' }), 'consent.pool');
+  assert.equal(classify({ label: 'How did you hear about this career opportunity?', kind: 'select' }), 'history.source');
+});

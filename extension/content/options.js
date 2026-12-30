@@ -3,7 +3,7 @@
 
 import { MONTHS, bare, overlap, parseDate, plain } from './text.js';
 
-const PLACEHOLDER = /^(-+|loading|make a selection|(please )?(select|choose|pick)( (one|an?|from|your|the|all)\b.*)?|none selected|-+ ?.{0,20} ?-+|)$/;
+const PLACEHOLDER = /^(-+|loading|make a selection|no selection|(please )?(select|choose|pick)( (one|an?|from|your|the|all)\b.*)?|none selected|-+ ?.{0,20} ?-+|)$/;
 
 export function real(options) {
   return options.filter(option => !PLACEHOLDER.test(plain(option).replace(/[.…]+$/, '')));

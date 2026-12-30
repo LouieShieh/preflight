@@ -250,3 +250,13 @@ test('a second major is not the first one again', () => {
   assert.deepEqual(school('Branch of Study 1', true), { value: 'Mathematics' });
   assert.equal(school('Branch of Study 2', true), null);
 });
+
+test('a profile is shown to other recruiters only if the user wants to hear of other jobs', () => {
+  const options = ['Any company recruiter worldwide', 'Only recruiters managing jobs I apply to'], asked = pool => answer({ label: 'Make My Profile Visible to:', kind: 'radio', options, required: true }, { profile: { ...profile, history: { ...profile.history, talent_pool: pool } }, job: {} });
+  assert.equal(asked(false).choice, options[1]);
+  assert.equal(asked(undefined).choice, options[1]);
+  assert.equal(asked(true).choice, options[0]);
+  const news = (pool, kind = 'checkbox') => answer({ label: 'Hear more about career opportunities', kind }, { profile: { ...profile, history: { ...profile.history, talent_pool: pool } }, job: {} });
+  assert.deepEqual([news(false), news(true)], [{ checked: false }, { checked: true }]);
+  assert.ok(news(undefined).ask, 'nothing in the profile: the box stays as the site has it');
+});
