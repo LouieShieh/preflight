@@ -3,7 +3,7 @@
 import { all, closest, inside, oneLine, parent, referenced, settled, sleep, textOf, until, visible, workdayPrompt } from './dom.js';
 import { press } from './guard.js';
 import { pick, pickSimilar, real } from './options.js';
-import { chips, current, isOn } from './scan.js';
+import { chips, current, isOn, uploaded } from './scan.js';
 import { plain } from './text.js';
 
 export class FillError extends Error {}
@@ -184,6 +184,9 @@ function lookFor(box, text) {
 /** Is the list open? Where the page does not say, assume it is. */
 const expanded = ({ element }) => element.getAttribute('aria-expanded') !== 'false';
 
+/** SuccessFactors puts back the old entry, or takes the one next to it, where a choice did not work out. Only the very words count. */
+const exact = ({ element }) => element.matches('.rcmpaginatedselectinput');
+
 async function close(field) {
   const { element } = field, box = searchBox(field) ?? element;
   if (expanded(field)) key(box, 'Escape');   // on Oracle, Escape in a closed list takes the choice back
@@ -243,7 +246,7 @@ async function typeFreely(field, text) {
 
 /** choose(texts) returns the text of the option to click, or null. free: what to type if the list does not have it. */
 async function fillCombobox(field, { choose, search = [], free = null }) {
-  const { element } = field;
+  const { element } = field, old = current(field);
   let { before, options } = await open(field);
   const first = texts(options).slice(0, 5).join(', '), box = searchBox(field);
   let choice = options.length ? choose(texts(options)) : null;
@@ -279,7 +282,7 @@ async function fillCombobox(field, { choose, search = [], free = null }) {
   let took = false;
   for (let level = 0; choice && level < 3; level++) {
     const old = texts(options).join('\n'), option = options[texts(options).indexOf(choice)], typed = plain(current(field));
-    const inner = option.querySelector('[data-automation-id="promptOption"], input[type="radio"], input[type="checkbox"]');
+    const inner = option.querySelector('[data-automation-id="promptOption"], input[type="radio"], input[type="checkbox"], :scope > a');   // where a mouse would hit it
     press(inner && visible(inner) ? inner : option);
     // As long as the list is open, the text in the box may be what was typed to search it
     const kept = () => { const now = plain(current(field)); return !!now && (now !== typed || element.getAttribute('aria-expanded') !== 'true') && (now.includes(plain(choice)) || plain(choice).includes(now)); };
@@ -294,6 +297,7 @@ async function fillCombobox(field, { choose, search = [], free = null }) {
   }
   await close(field);
   if (field.element.isConnected ? !plain(current(field)) : !took) throw new FillError('The page did not keep the choice.');
+  if (field.element.isConnected && (exact(field) ? plain(current(field)) !== plain(choice) : !took && current(field) === old)) throw new FillError(`The page shows "${current(field)}" instead of "${choice}".`);
 }
 
 // --- Files ----------------------------------------------------------------------------------------------------------------------------------------
@@ -305,8 +309,30 @@ function accepts(element, file) {
   return allowed.some(part => part === extension || part === file.type || part === '*/*' || (part.endsWith('/*') && file.type.startsWith(part.slice(0, -1))));
 }
 
+/** SuccessFactors has an icon for each document. A press on it brings up the input, which is gone again once it has the file. */
+async function fillBehindIcon({ element }, file) {
+  const here = uploaded(element);
+  // On a document that is not required, the icon deletes what is there
+  if (/removeAttachments|trash/.test(element.className)) throw new FillError(`"${here.join(', ')}" is still here from before. Delete it on the page, and Preflight attaches the new one.`);
+  const old = new Set(all('input[type="file"]'));
+  press(element);
+  const input = await until(() => all('input[type="file"]').find(input => !old.has(input)), 5000);
+  if (!input) throw new FillError('I pressed the icon, but there was no place to put the file.');
+  if (!accepts(input, file)) throw new FillError(`This field does not accept ${file.name} (${input.accept}).`);
+  const transfer = new DataTransfer(), box = closest(element, '.attachmentField');
+  transfer.items.add(file);
+  input.files = transfer.files;
+  fire(input, 'input');
+  fire(input, 'change');
+  // The page may be drawn anew after an upload, so look for the name anywhere among the documents
+  const named = () => (box.isConnected ? [box] : all('.attachmentField')).some(box => uploaded(box.querySelector('[id$=":_attachIcon"]') ?? box).includes(file.name));
+  if (!await until(named, 30_000, 200)) throw new FillError('The site did not take the file.');
+  await settled(400, 5000);
+}
+
 async function fillFile(field, file) {
   const { element, wrapper } = field;
+  if (element.nodeName !== 'INPUT') return fillBehindIcon(field, file);
   if (!accepts(element, file)) throw new FillError(`This field does not accept ${file.name} (${element.accept}).`);
   const transfer = new DataTransfer();
   transfer.items.add(file);

@@ -10,10 +10,11 @@ const IGNORED_TYPES = new Set(['hidden', 'submit', 'button', 'image', 'reset', '
 const NOT_THE_FORM = 'header, nav, footer, [role="search"], [role="navigation"], #onetrust-consent-sdk, [id*="cookie" i], [class*="cookie-" i], '
   + '.iti__country-container, .iti__flag-container, .iti__dropdown-content, .grecaptcha-badge, [data-preflight], '
   + 'input.dropdown-search, '   // the search box in an open list of iCIMS
+  + 'input.fileUpload[name^="fileData"], '   // SuccessFactors shows it for a moment, after a press on the icon that stands for the document
   // Chat windows have a text box and a file button of their own
   + '[class*="oda-chat"], [id*="oda-chat"], [id*="chat-widget" i], [class*="chat-widget" i], [id*="chatbot" i], [class*="chatbot" i], #intercom-container, .intercom-lightweight-app, #drift-widget-container';
 const TRAP = /\brobots?\b|honey ?pot|leave (this|it|the)?.{0,20}(blank|empty)|if you('| a)re (a )?human|do not (fill|enter)/i;
-const GENERIC = /^(select( an?)?( option| one)?|search|type (here|to search).*|choose.*|please select(?! your (?!answer|choice|option|response|selection)).*|grid|enter .{0,12}|required|toggle.*|open.*|yes|no|attach|upload.*|browse.*|start typing.*|your answer|answer|text)?[.…]*$/i;
+const GENERIC = /^(select( an?)?( option| one)?|search|type (here|to search).*|choose(?! (a |your )?password).*|please select(?! your (?!answer|choice|option|response|selection)).*|grid|enter .{0,12}|required|toggle.*|open.*|yes|no|attach|upload.*|browse.*|start typing.*|your answer|answer|text)?[.…]*$/i;
 const PARTS = { month: /^(month|mm)$/, day: /^(day|dd)$/, year: /^(year|yyyy|yy)$/ };
 const LABELISH = 'legend, label, h1, h2, h3, h4, h5, h6, strong, b, [class*="label" i], [class*="question" i], [class*="title" i], [class*="heading" i]';
 
@@ -75,6 +76,10 @@ function controls(root) {
     if (['radio', 'checkbox'].includes(kind) && element.nodeName !== 'INPUT' && [...(closest(element, 'label') ?? element).querySelectorAll('input')].some(input => input.type === kind && reachable(input, kind))) continue;
     if (kind === 'combobox' && element.nodeName !== 'INPUT' && element.querySelector('input:not([type="hidden"])')) continue;
     found.push({ element, kind });
+  }
+  for (const box of all('.attachmentField', root)) {
+    const icon = [...box.querySelectorAll('[id$=":_attachIcon"]')].find(visible);
+    if (icon) found.push({ element: icon, kind: 'file' });
   }
   return found;
 }
@@ -167,7 +172,7 @@ function common(elements) {
 
 // --- Repeated blocks ("Work Experience 2") -------------------------------------------------------------------------------------
 
-const BLOCK = [['experience', /^(work |professional |relevant |current |previous |former )?(experience|history|employment|employment history|job|position)\s*[#(]?\s*(\d+)?\)?$/i],
+const BLOCK = [['experience', /^((?:outside|external|prior|work|professional|relevant|current|previous|former) )*(experience|history|employment|employment history|job|position)\s*[#(]?\s*(\d+)?\)?$/i],
   ['education', /^(college |higher |formal )?(education|school|education history)\s*[#(]?\s*(\d+)?\)?$/i]];
 
 // Oracle shows jobs and schools as cards, and one form at a time opens to add or change one of them
@@ -185,11 +190,17 @@ function sectionOf(element) {
   if (form) return { kind: /\b(school|degree|major|graduat)/i.test(textOf(form)) ? 'education' : 'experience', index: editing.entry, form: true };
   const numbered = /^(school|degree|discipline|start|end|company|title|current)\b[\w-]*?--?(\d+)$/.exec(element.id ?? '');
   if (numbered) return { kind: /^(company|title|current)/.test(numbered[1]) || /company/.test(element.id) ? 'experience' : 'education', index: +numbered[2] };
-  for (const up of [...ancestors(element)].slice(0, 14)) {
+  for (const up of [...ancestors(element)].slice(0, 18)) {
     // <form id="workHistory-1">, one for each job
     const record = /^(work-?history|work-?experience|employment(-?history)?|education(-?history)?)[-_]?(\d+)$/i.exec(up.id ?? '');
     if (record) return { kind: /^education/i.test(record[1]) ? 'education' : 'experience', index: -1, block: up };
     if (up.matches('form, body')) return undefined;
+    // SuccessFactors: rows without a name of their own, in a part with a heading
+    if (up.matches('.rcmFormSection, .rcmSectionComponent')) {
+      const part = closest(up, '.rcmFormSection')?.querySelector('.rcmFormSectionTitle, h2'), name = groupName(textOf(part ?? up).replace(/\bEducation History$/i, 'Education'));
+      const [kind] = BLOCK.find(([, pattern]) => pattern.test(name)) ?? [];
+      return kind && { kind, index: -1, block: up };
+    }
     if (!up.matches('fieldset, section, [role="group"], [role="region"], [aria-labelledby], [data-automation-id*="workExperience" i], [data-automation-id*="education" i]')) continue;
     const heading = referenced(up, 'aria-labelledby')[0] ?? up.querySelector(':scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > div > h3, :scope > div > h4');
     const text = groupName(heading ? textOf(heading) : up.getAttribute('aria-label'));
@@ -380,7 +391,7 @@ export function scan(root = document) {
 }
 
 // Some sites take the file, empty the input and show the name of the file somewhere near it
-const UPLOADS = [['[data-automation-id="attachments-FileUpload"]', '[data-automation-id="file-upload-item-name"]'], ['[class*="iCIMS_InfoData"]', '[id$="_FileNameLabel"]']];
+const UPLOADS = [['[data-automation-id="attachments-FileUpload"]', '[data-automation-id="file-upload-item-name"]'], ['[class*="iCIMS_InfoData"]', '[id$="_FileNameLabel"]'], ['.attachmentField', '[id$="_attachDownloadLabelLink"]']];
 
 /** The files the site already has for this field. */
 export function uploaded(element) {
@@ -399,7 +410,7 @@ export function current(field) {
   if (kind === 'checkbox') return isOn(element) ? 'checked' : '';
   if (kind === 'select') return element.value === '' ? '' : real([oneLine(element.selectedOptions[0]?.textContent)])[0] ?? '';
   if (element.nodeName === 'SELECT') return [...element.selectedOptions].map(option => oneLine(option.textContent)).join(', ');
-  if (['radio', 'checkboxes', 'buttons'].includes(kind)) return elements.map((option, index) => (isOn(option) ? field.options[index] : null)).filter(Boolean).join(', ');
+  if (['radio', 'checkboxes', 'buttons'].includes(kind)) return real(elements.map((option, index) => (isOn(option) ? field.options[index] : null)).filter(Boolean)).join(', ');
   if (kind === 'combobox') return chosen(field);
   const text = oneLine(element.isContentEditable ? textOf(element) : element.value);
   return /^\+\d{1,3}$/.test(text) ? '' : text;   // the calling code of an empty phone box
