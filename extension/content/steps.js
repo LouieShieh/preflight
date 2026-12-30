@@ -1,21 +1,22 @@
 // Where are we in the application, and which button leads on?
 
 import { all, closest, oneLine, textOf, visible } from './dom.js';
-import { buttonText, isFinal } from './guard.js';
+import { buttonText, isFinal, sends } from './guard.js';
 import { plain } from './text.js';
 import { entryForm } from './scan.js';
 
 const NEXT = /^(next|next (step|page|section)|save and next|next: .+)$/;
 // These words can also send the application, so they count only when the page shows that more steps follow
 const MAYBE_NEXT = /^(continue|save and continue|save continue|proceed|continue to .{2,40}|next (?!.*\b(jobs?|openings?|positions?|results?)\b).{2,40}|review|review (my |your )?application|save and review)$/;
-const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|taleo|oraclecloud|smartrecruiters|avature|ultipro|dayforcehcm)\.(com|net|eu)$/;
+const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|sapsf|ns2cloud|taleo|oraclecloud|smartrecruiters|avature|ultipro|dayforcehcm)\.(com|net|eu|cn)$/;
+const SUCCESSFACTORS = /(^|\.)((successfactors|sapsf)\.(com|eu|cn)|ns2cloud\.com)$/;
 const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], [role="button"]';
 const CREATES = /^(create( an| my)? account|sign up|register|create( your)? (login|profile))$/, SIGNS_IN = /^(sign|log) ?in$/;
 const BAR = 'header, nav, footer, [role="banner"], [role="navigation"]';
 const DONE = /thank(s| you)( so much| very much)? for (applying|submitting|your (job )?(application|submission|interest))|application (has been |was |is )?(successfully )?(submitted|received|sent|complete)\b|(received|submitted) your application|successfully applied|already applied (for|to) this/i;
 const CHALLENGE = 'iframe[src*="hcaptcha.com"], iframe[src*="recaptcha/"], iframe[src*="challenges.cloudflare.com"], iframe[src*="arkoselabs"], iframe[src*="captcha-delivery"], [class*="cf-turnstile"], #px-captcha';
 const BLOCKED = /verify(ing)? (that )?you('| a)re (a )?human|checking your browser|just a moment|are you a robot|not a bot|performing security verification|unusual (traffic|activity)|press (and|&) hold/i;
-const VERIFY = /verification (code|link|email)|verify your (e-?mail|account|identity)|one[- ]time (pass)?code|(enter|type) the (\d-digit )?code|(check|sent (you )?an? .{0,40}(to|in)) your (e-?mail|inbox)|activate your account|confirm your e-?mail/i;
+const VERIFY = /verification (code|link|email)|verify (your )?(e-?mail|account|identity)|one[- ]time (code|pass(code|word))|(enter|type) the (\d-digit )?code|(check|sent (you )?an? .{0,40}(to|in)) your (e-?mail|inbox)|activate your (\w+ ){0,3}(account|profile)|confirm your e-?mail/i;
 
 export const pageText = () => (document.body?.innerText ?? '').slice(0, 40_000);
 
@@ -58,7 +59,7 @@ export function nextButton(host = location.hostname) {
   const last = !!where && ((where.total > 1 && where.index === where.total) || /^(review|submit|summary|confirm)/i.test(where.name));
   const footer = byId('pageFooterNextButton') ?? byId('bottom-navigation-next-button');
   const outside = button => { const bar = closest(button, 'header, nav, footer, [role="navigation"]'); return bar && !closest(bar, 'form, main, [role="dialog"]'); };
-  const buttons = footer ? [footer] : clickable().filter(button => !outside(button) || isFinal(button));
+  const buttons = footer ? [footer] : clickable().filter(button => !outside(button) || (isFinal(button) && !SUCCESSFACTORS.test(host)));
   const describe = (button, sure) => ({ button, text: buttonText(button), final: isFinal(button) || last, sure });
   const next = buttons.find(button => NEXT.test(plain(buttonText(button))));
   if (next) return describe(next, true);
@@ -75,8 +76,23 @@ export function nextButton(host = location.hostname) {
 export function applyButton() {
   const manual = byId('applyManually') ?? byId('continueButton');   // the second one opens a draft from an earlier visit
   if (manual) return manual;
-  const buttons = clickable().filter(button => /^(easy |quick )?apply( now| online| for (this|the) (job|position|role)| manually| here| to this job| without an account| as (a )?guest)?( now| online)?[ »›>→]*$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
-  return buttons.find(button => /manually|without an account|guest/i.test(buttonText(button))) ?? buttons[0] ?? null;
+  const buttons = clickable().filter(button => !sends(button)).filter(button => /^(easy |quick )?apply( now| online| for (this|the) (job|position|role)| manually| here| to this job| without an account| as (a )?guest)?( now| online)?[ »›>→]*$|^i ?a?'?m interested$/.test(plain(buttonText(button))) || button.matches('[data-automation-id="adventureButton"]'));
+  // "Apply Now" in the menu of a career site leads to the list of all jobs. SuccessFactors shows it on every page
+  return buttons.find(button => /manually|without an account|guest/i.test(buttonText(button))) ?? buttons.find(button => !closest(button, BAR)) ?? (SUCCESSFACTORS.test(location.hostname) ? null : buttons[0]) ?? null;
+}
+
+/** The parts of a SuccessFactors form are closed at first. Their headings can send the form, so only this link opens them. */
+export function expandButton() {
+  const closed = all('.sectionContentClosed, .rcmFormSection .collapsed, .rcmFormSectionTopBar[aria-expanded="false"]').length;
+  return closed ? all('[id$=":_expandAllSections"]').find(visible) ?? null : null;
+}
+
+/** SuccessFactors serves many employers from one address, and an account there is for one of them. */
+export function tenant() {
+  if (!SUCCESSFACTORS.test(location.hostname)) return '';
+  const named = new URLSearchParams(location.search).get('company') || document.querySelector('input#company, input#career_company')?.value
+    || [...document.scripts].map(script => (script.src ? null : /\bcompanyId:\s*["']([^"']+)/.exec(script.textContent)?.[1])).find(Boolean) || '';
+  return /^[\w.-]{1,60}$/.test(named) ? named.toLowerCase() : '';
 }
 
 export function botCheck() {
@@ -100,14 +116,15 @@ export function pageKind(fields) {
     const create = buttons.some(([text]) => CREATES.test(text)), signIn = buttons.some(([text]) => SIGNS_IN.test(text));
     // An application that also asks for a password, as on iCIMS: the account is made together with the first page
     const more = fields.length - passwords, own = buttons.some(([text, bar]) => !bar && (CREATES.test(text) || SIGNS_IN.test(text)));
-    if (fields.some(field => field.kind === 'file') || more > 14 || (more > 3 && !own)) return 'form';
+    if (clickable().some(sends) || fields.some(field => field.kind === 'file') || more > 14 || (more > 3 && !own)) return 'form';
     return passwords > 1 || (create && !signIn) ? 'signup' : 'signin';
   }
   if (!fields.length && emailSignIn()) return 'choice';
   if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
   if (fields.length <= 6 && VERIFY.test(text) && (fields.length || !applyButton()) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
   if (VERIFY.test(text) && fields.some(isCode) && fields.filter(field => !isCode(field)).length < 3) return 'verify';
-  if (fields.length <= 1 && DONE.test(text) && !applyButton()) return 'done';
+  const apply = applyButton();
+  if (fields.length <= 1 && DONE.test(text) && (!apply || closest(apply, BAR))) return 'done';
   if (byId('applyManually')) return 'job';
   if (fields.length > 1) return 'form';
   const next = nextButton();
@@ -145,9 +162,9 @@ export function adders() {
     if (!/^(\+ ?)?add\b/.test(text) || text.length > 40 || /\bcurrent\b/.test(text)) continue;   // a job that has ended is no current one
     let kind = /education|school/.test(text) ? 'education' : /experience|employment|job|position/.test(text) ? 'experience' : null;
     if (!kind && /^(\+ ?)?add( another| more)?$/.test(text)) {
-      const box = closest(button, '[role="group"], section, fieldset, [class*="education" i], [class*="experience" i], [class*="employment" i]');
+      const box = closest(button, '.rcmFormSection, [role="group"], section, fieldset, [class*="education" i], [class*="experience" i], [class*="employment" i]');
       const heading = plain(textOf(box?.querySelector('h2, h3, h4, legend') ?? box ?? button).slice(0, 60));
-      kind = /^(education|school)/.test(heading) ? 'education' : /^(work |professional )?(experience|history|employment)/.test(heading) ? 'experience' : null;
+      kind = /^(formal |college |higher )?(education|school)/.test(heading) ? 'education' : /^((outside|external|previous|prior|work|professional|relevant) )*(experience|history|employment)/.test(heading) ? 'experience' : null;
     }
     if (kind && !found.some(item => item.kind === kind)) found.push({ kind, button });
   }

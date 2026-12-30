@@ -5,12 +5,18 @@ import { plain } from './text.js';
 
 const FINAL = /\b(submit|finish|send (my |your |the )?application|complete (my |your |the )?application)\b|^(send|done|confirm|complete|confirm and (send|apply|submit)|agree and (send|apply))$/;
 const APPLY = /^(easy |quick |1-click )?apply\b/;
+// On SuccessFactors "Apply" opens the form on the page of the job, and sends it from the form
+const SENDS = '#fbqa_apply, #qaApplyBtnWrapper, #fbja_apply, [id$=":_submitBtn"]';
 const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], input[type="image"], [role="button"]';
 
 export const buttonText = button => oneLine(textOf(button) || button.value || button.getAttribute('aria-label') || button.title);
 
+/** Is this the button of a form, whatever it is called? */
+export const sends = element => !!closest(element, SENDS);
+
 /** Would clicking this send the application? */
 export function isFinal(element) {
+  if (sends(element)) return true;
   const button = closest(element, CLICKABLE);
   if (!button) return false;
   const text = plain(buttonText(button));
@@ -26,7 +32,7 @@ const fire = (element, type, Kind, extra) => element.dispatchEvent(new Kind(type
 
 /** Click like a mouse. opensForm: this is the Apply button of a job page that has no form on it yet. */
 export function press(element, { opensForm = false } = {}) {
-  if (isFinal(element) && !(opensForm && APPLY.test(plain(buttonText(closest(element, CLICKABLE)))))) throw new Refused(`"${buttonText(closest(element, CLICKABLE))}" is yours to click.`);
+  if (isFinal(element) && !(opensForm && !sends(element) && APPLY.test(plain(buttonText(closest(element, CLICKABLE)))))) throw new Refused(`"${buttonText(closest(element, CLICKABLE))}" is yours to click.`);
   // Chrome blocks new tabs that no person clicked for, so such a link opens in this tab
   const link = closest(element, 'a[target]');
   if (link && link.target !== '_self') link.target = '_self';
