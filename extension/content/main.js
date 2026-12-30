@@ -2,7 +2,7 @@
 
 import { noticeTyping } from './guard.js';
 import { scan } from './scan.js';
-import { pageKind } from './steps.js';
+import { pageKind, tenant } from './steps.js';
 import { Engine } from './engine.js';
 
 let engine = null;
@@ -49,7 +49,7 @@ const commands = {
     // Start pressed while the page was still loading: the run it began and the one to be resumed are the same
     if (resuming && engine && !engine.stopped) return;
     engine?.stop();
-    engine = new Engine({ saved, late: Date.now() - loaded < 1500, report: reporter(), call: (method, params = {}) => send({ type: 'call', method, params }) });
+    engine = new Engine({ saved, late: Date.now() - loaded < 1500, report: reporter(), call: (method, params = {}) => send({ type: 'call', method, params, tenant: tenant() }) });
     engine.start().catch(error => send({ type: 'report', patch: { phase: 'needs_you', message: `Preflight stopped: ${error.message}`, problem: error.code ?? 'error' } }));
   },
   stop() { engine?.stop(); engine = null; },

@@ -98,6 +98,9 @@ function renew() {
 
 loadedCode().catch(() => {});
 
+/** An account belongs to the address the page really has. On SuccessFactors, where employers share one, the page adds which of them it is. */
+const accountSite = (url, tenant) => new URL(url).host + (/^[\w.-]{1,60}$/.test(tenant ?? '') ? `/${tenant}` : '');
+
 // --- Requests ----------------------------------------------------------------------------------------------------------------------------------
 
 async function fromPage(message, sender) {
@@ -116,7 +119,7 @@ async function fromPage(message, sender) {
     return null;
   }
   if (message.type === 'call' && FOR_PAGES.has(message.method)) return call(message.method, message.params);
-  if (message.type === 'call' && FOR_PAGES_OWN_SITE.has(message.method)) return call(message.method, { site: new URL(sender.url).host });
+  if (message.type === 'call' && FOR_PAGES_OWN_SITE.has(message.method)) return call(message.method, { site: accountSite(sender.url, message.tenant) });
   throw Object.assign(new Error(`Pages can't use ${message.method}.`), { code: 'refused' });
 }
 
