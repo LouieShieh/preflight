@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Career Opportunities</title>
+<style>body{font:14px sans-serif;max-width:820px;margin:12px auto} .displayNone,.sectionContentClosed{display:none} .RCMFormField{margin:8px 0} .radio{display:inline-block;width:13px;height:13px;border:1px solid #777;border-radius:50%} .radio[aria-checked=true]{background:#333} ul[role=listbox]{border:1px solid;max-height:140px;overflow:auto;margin:0;padding:4px;list-style:none;background:#fff} [role=dialog]{border:2px solid;padding:8px;background:#fff} [role=button]{cursor:pointer;text-decoration:underline}</style>
+<script>var pageHeaderJsonData = { settings: { companyId: "AcmeTools" } };</script></head><body>
+<!-- The way SuccessFactors builds its pages: closed parts whose headings are submit buttons, numbered ids that change, lists at the
+     end of the page that come 100 at a time, drawn radio buttons, dates inside two shadow roots, and an icon for each document -->
+<nav><a href="#talent">Apply Now</a></nav><main id="main"></main><div id="overlay"></div>
+<script>
+const here = new URL(location.href), step = here.searchParams.get('step') ?? 'job', $ = id => document.getElementById(id), main = $('main');
+const go = (step, more = {}) => { const next = new URL('/career', location.href); next.searchParams.set('step', step); for (const [key, value] of Object.entries(more)) next.searchParams.set(key, value); location.href = next; };
+const star = '<span class="requiredField" aria-hidden="true">*</span>';
+window.sent = 0; window.headings = 0; window.uploads = 0;
+
+// --- Job, sign-in, sign-up --------------------------------------------------------------------------------------------------
+if (step === 'job') main.innerHTML = `<div class="jobDisplay" itemscope itemtype="http://schema.org/JobPosting"><meta itemprop="hiringOrganization" content="Acme Tools, Inc."><meta itemprop="datePosted" content="Sun Dec 20 02:00:00 UTC 2026"><meta itemprop="addressLocality" content="Leeds"><h1 itemprop="title">Tooling Intern</h1><div itemprop="description"><p>${'Our interns build the tools that our packers use every day, and see them in use the same week. '.repeat(6)}</p></div><a class="btn dialogApplyBtn" href="https://career4.successfactors.com:${here.port}/career?step=signin&company=AcmeTools">Apply now »</a></div>`;
+if (step === 'signin') {
+  main.innerHTML = `<h2>Career Opportunities: Sign In</h2><form><p><label for="username">Email Address:${star}</label> <input id="username" type="text"></p><p><label for="password">Password:${star}</label> <input id="password" type="password"></p><p id="wrong" role="alert"></p><button>Sign In</button></form><a href="/career?step=signup">Create an account</a>`;
+  document.querySelector('form').onsubmit = event => { event.preventDefault(); if (localStorage[$('username').value] === $('password').value) go('form'); else $('wrong').textContent = 'You have entered an invalid email address or password.'; };
+}
+if (step === 'signup') {
+  const row = (id, label, type = 'text') => `<p><label for="${id}">${label}:${star}</label> <input id="${id}" type="${type}" aria-required="true"></p>`;
+  const list = (id, label, options) => `<p><label for="${id}">${label}:${star}</label> <select id="${id}" aria-required="true"><option value="">- Select -</option>${options.map(text => `<option>${text}</option>`).join('')}</select></p>`;
+  main.innerHTML = `<h2>Career Opportunities: Create an Account</h2><form novalidate>${row('fbclc_userName', 'Email Address')}${row('fbclc_emailConf', 'Retype Email Address')}${row('fbclc_pwd', 'Choose Password', 'password')}${row('fbclc_pwdConf', 'Retype Password', 'password')}${row('fbclc_fName', 'First Name')}${row('fbclc_lName', 'Last Name')}
+    ${list('fbclc_ituCode', 'Country/Region Code', ['Canada (+1)', 'Germany (+49)', 'United States (+1)'])}${row('fbclc_phoneNumber', 'Phone Number')}${list('fbclc_country', 'Country/Region of Residence', ['Canada', 'Germany', 'United States'])}
+    <p><input type="checkbox" id="fbclc_campaign" checked><label for="fbclc_campaign">Hear more about career opportunities</label></p>
+    <fieldset><legend>Make My Profile Visible to:${star}</legend><input type="radio" name="fbclc_searPref" id="p1" value="1"><label for="p1">Any company recruiter worldwide</label><br><input type="radio" name="fbclc_searPref" id="p2" value="2"><label for="p2">Only recruiters managing jobs I apply to</label></fieldset>
+    <p>Terms of Use:${star} <a id="dataPrivacyId" role="button" tabindex="0" aria-haspopup="dialog">Read and accept the data privacy statement.</a></p>
+    ${here.searchParams.has('captcha') ? '<iframe src="/recaptcha/api2/anchor" style="width:300px;height:76px"></iframe>' : ''}<p id="wrong" role="alert"></p><button id="fbclc_createAccountButton" type="submit">Create Account</button></form><a href="/career?step=signin">Please sign in</a>`;
+  window.accepted = false;
+  $('dataPrivacyId').onclick = () => setTimeout(() => { $('overlay').innerHTML = '<div role="dialog"><h3>Data Privacy Statement</h3><p>We keep your data for a year.</p><button>Accept</button> <button>Decline</button></div>'; $('overlay').querySelector('button').onclick = () => { accepted = true; $('overlay').innerHTML = ''; }; }, 300);
+  const value = id => $(id).value;
+  document.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    const filled = [...main.querySelectorAll('input[aria-required], select')].every(field => field.value), choice = document.querySelector('[name=fbclc_searPref]:checked')?.value;
+    if (!filled || !accepted || !choice || value('fbclc_userName') !== value('fbclc_emailConf') || value('fbclc_pwd') !== value('fbclc_pwdConf')) return void ($('wrong').textContent = 'Please correct the errors on this page.');
+    localStorage[value('fbclc_userName')] = value('fbclc_pwd');
+    localStorage.account = JSON.stringify([value('fbclc_fName'), value('fbclc_lName'), value('fbclc_ituCode'), value('fbclc_phoneNumber'), value('fbclc_country'), choice, $('fbclc_campaign').checked]);
+    go('form');
+  };
+}
+
+// --- Quick Apply: one form that makes the account and sends the application with the same button -------------------------------------
+if (step === 'quick') {
+  const row = (id, label, type = 'text') => `<p><label for="${id}">${label}${star}</label> <input id="${id}" name="${id}" type="${type}" aria-required="true"></p>`;
+  main.innerHTML = `<h2>Career Opportunities: Quick Apply</h2><form><a role="button" tabindex="0">Already have an account? Please sign in</a>${row('fbqa_email', 'Email')}${row('fbqa_pwd', 'Choose Password', 'password')}${row('fbqa_fName', 'First Name')}${row('fbqa_lName', 'Last Name')}
+    <p>Terms of Use:${star} <a id="dataPrivacyId" role="button" tabindex="0" aria-haspopup="dialog">Read and accept the data privacy statement.</a></p><span id="qaApplyBtnWrapper"><button type="button" id="fbqa_apply">Apply</button></span></form>`;
+  $('dataPrivacyId').onclick = () => { $('overlay').innerHTML = '<div role="dialog"><p>We keep your data for a year.</p><button>Accept</button></div>'; $('overlay').querySelector('button').onclick = () => { window.accepted = true; $('overlay').innerHTML = ''; }; };
+  $('qaApplyBtnWrapper').onclick = () => { window.sent++; };
+}
+
+// --- The application ----------------------------------------------------------------------------------------------------------------
+const STATES = { 'United States': ['Maine', 'Maryland', 'Massachusetts'], Canada: ['Ontario', 'Quebec'] };
+const LISTS = { Country: [...Array.from({ length: 150 }, (_, index) => `Aland ${index + 1}`), 'Canada', 'United Kingdom', 'United States'], Degree: ["Associate's Degree", "Bachelor's Degree", "Master's Degree"], Major: ['Biology', 'Mathematics'],
+  'Will you now or in the future require sponsorship to work in the United States?': ['Yes', 'No'], 'Are you legally authorized to work in the United States?': ['Yes', 'No'] };
+let ids = 30;
+const number = () => (ids += 4);
+const box = (label, need, control, id) => `<div class="RCMFormField rcmFormElement"><label id="${id + 2}:" for="${id}:_x" class="rcmFormFieldLabel">${need ? star : ''}&nbsp;${label}</label><div class="fieldComponentInput">${control}</div><div role="alert" class="rcmValidationMsgArea displayNone"></div></div>`;
+const text = (label, name, need = true) => { const id = number(); return box(label, need, `<input data-testid="sfTextField" name="${name}" id="${id}:_txtFld" type="text" aria-required="${need}">`, id); };
+const list = (label, need = true, off = false) => { const id = number(); return box(label, need, `<input class="rcmpaginatedselectinput" id="${id}:_input" ${off ? 'disabled' : 'role="combobox"'} type="text" autocomplete="off" aria-label="${label}" aria-owns="${id + 1}:_listSelect" aria-expanded="false" aria-required="${need}" placeholder="No Selection"><button type="button" tabindex="-1" aria-label="${label}"></button>`, id); };
+const date = (label, need = true) => { const id = number(); return box(label, need, `<div class="datePicker"><div><acme-date accessible-name="${label}" placeholder="MM/DD/YYYY"></acme-date></div></div>`, id); };
+const radios = (label, options, chosen = '') => { const id = number(); return `<div class="RCMFormField"><label id="${id}:" class="rcmFormQuestionLabel">${label}</label><div class="radioGroup" role="radiogroup" aria-labelledby="${id}:">${options.map((option, at) => `<span id="${id}:_${at}_radio"><span class="radio" role="radio" tabindex="0" aria-checked="${option === chosen}" aria-labelledby="${id}:l${at}"></span></span><label class="radioLabel" id="${id}:l${at}">${option}</label>`).join(' ')}</div></div>`; };
+const paper = (label, need, old = '') => { const id = number(); return `<div class="RCMFormField attachmentField"><label class="rcmFormFieldLabel">${need ? star : ''}&nbsp;${label}</label><div class="attachWrapper"><div class="${old ? '' : 'displayNone'}"><span id="${id}:_attachDownloadLabelLink">${old}</span></div><span role="button" id="${id}:_attachIcon" class="glyphicon ${old && !need ? 'glyphicon-trash removeAttachments' : 'glyphicon-plus-sign addAttachments'}">${old && !need ? 'Delete' : 'Upload'}</span></div></div>`; };
+const part = (title, body, open = false) => `<div class="rcmFormSection"><h2 class="rcmFormSectionTitle"><button class="rcmFormSectionTopBar" aria-expanded="${open}"><span>${title}</span></button></h2><div class="rcmFormSectionContent ${open ? 'sectionContentOpen' : 'sectionContentClosed'}">${body}</div></div>`;
+const job = () => `<div><span class="rowNumTextAcc">Row number</span><div class="rcmSectionComponent">${text('Company Name', 'VFLD1')}${text('Title', 'VFLD3')}${text('City', 'VFLD5', false)}${date('Start Date')}${date('End Date', false)}<div role="button" title="Delete Row">Remove</div></div></div>`;
+const school = () => `<div><span class="rowNumTextAcc">Row number</span><div class="rcmSectionComponent">${text('School', 'VFLD1')}${list('Degree')}${list('Major', false)}${date('End Date', false)}</div></div>`;
+
+customElements.define('acme-input', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = `<div class="ui5-input-root"><div class="ui5-input-content"><input id="inner" type="text" placeholder="MM/DD/YYYY" aria-haspopup="grid" aria-label="${this.getAttribute('name')}" autocomplete="off"></div></div>`; } });
+customElements.define('acme-date', class extends HTMLElement { connectedCallback() {
+  this.attachShadow({ mode: 'open' }).innerHTML = `<div class="ui5-date-picker-root"><acme-input name="${this.getAttribute('accessible-name')}"></acme-input></div>`;
+  const input = this.shadowRoot.querySelector('acme-input').shadowRoot.querySelector('input');
+  input.addEventListener('change', () => { if (/^\d\d\/\d\d\/\d{4}$/.test(input.value)) this.setAttribute('value', input.value); else this.setAttribute('value-state', 'Negative'); });
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') this.closest('form').requestSubmit(); });
+} });
+
+const docs = { resume: '', letter: here.searchParams.get('old') ?? '' };
+function draw() {
+  main.innerHTML = `<form id="rcmJobApplicationCtr"><a role="button" tabindex="0" id="${number()}:_expandAllSections">Expand all sections</a>
+    ${part('My Documents', paper('Resume', true, docs.resume) + paper('Cover Letter', false, docs.letter), true)}
+    ${part('Profile Information', text('First Name', 'firstName') + text('Last Name', 'lastName') + text('Email', 'contactEmail') + text('Mobile Number', 'cellPhone') + text('City', 'city') + list('Country') + list('State / Province', true, true))}
+    ${part('Outside Work Experience', '<div class="rows"></div><div role="button" tabindex="0" class="addRowButton">Add</div>')}${part('Education History', `<div class="rows">${school()}</div>`)}
+    ${part('Job-Specific Information', list('Are you legally authorized to work in the United States?') + list('Will you now or in the future require sponsorship to work in the United States?') + radios('Are you open to relocating for this position?', ['Yes', 'No']) + radios('Gender', ['No Selection', 'Female', 'Male', 'I choose not to disclose'], 'No Selection'))}
+    <span role="button" tabindex="0" id="${number()}:_saveBtn">Save</span> <span role="button" tabindex="0" id="${number()}:_submitBtn">Apply</span></form>`;
+}
+const labelOf = input => input.getAttribute('aria-label'), popup = input => $(input.getAttribute('aria-owns'));
+const kept = new WeakMap();
+function open(input, filter) {
+  popup(input)?.parentElement.remove();
+  const home = input.closest('.rcmFormSection'), options = /^State/.test(labelOf(input)) ? STATES[home.querySelector('[aria-label=Country]').value] ?? [] : LISTS[labelOf(input)];
+  const layer = document.createElement('div'); layer.className = 'sfoverlaycontainer';
+  layer.innerHTML = `<ul role="listbox" id="${input.getAttribute('aria-owns')}">${['No Selection', ...options].filter(option => option.toLowerCase().includes(filter.toLowerCase())).slice(0, 100).map(option => `<li role="option"><a title="${option}">${option}</a></li>`).join('')}</ul>`;
+  document.body.append(layer); input.setAttribute('aria-expanded', 'true');
+  for (const item of layer.querySelectorAll('a')) item.onclick = () => { input.value = item.title === 'No Selection' ? '' : item.title; kept.set(input, input.value); shut(input);
+    if (labelOf(input) === 'Country') { const state = home.querySelector('[aria-label^=State]'); state.value = ''; kept.set(state, ''); state.disabled = !STATES[input.value]; state.toggleAttribute('role', false); if (!state.disabled) state.setAttribute('role', 'combobox'); } };
+}
+const shut = input => { popup(input)?.parentElement.remove(); input.setAttribute('aria-expanded', 'false'); };
+
+if (step === 'form') {
+  draw();
+  main.addEventListener('submit', event => { event.preventDefault(); window.headings++; });
+  main.addEventListener('click', event => {
+    const at = selector => event.target.closest(selector);
+    if (at('[id$=_expandAllSections]')) for (const body of main.querySelectorAll('.rcmFormSectionContent')) { body.className = 'rcmFormSectionContent sectionContentOpen'; body.previousElementSibling.firstChild.setAttribute('aria-expanded', 'true'); }
+    if (at('.rcmpaginatedselectinput')) { const input = event.target; popup(input) ? shut(input) : open(input, ''); }
+    if (at('.addRowButton')) at('.addRowButton').previousElementSibling.insertAdjacentHTML('beforeend', job());
+    if (at('[role=radio]')) for (const radio of at('[role=radiogroup]').querySelectorAll('[role=radio]')) radio.setAttribute('aria-checked', String(radio === at('[role=radio]')));
+    if (at('.removeAttachments')) { docs.letter = ''; draw(); }
+    if (at('.addAttachments')) {
+      const which = /Resume/.test(at('.attachmentField').textContent) ? 'resume' : 'letter';
+      $('overlay').innerHTML = '<div role="dialog"><span>Upload from my computer</span> <input type="file" class="fileUpload" name="fileData1"></div>';
+      $('overlay').querySelector('input').onchange = event => { const { name } = event.target.files[0]; window.uploads++; $('overlay').innerHTML = ''; setTimeout(() => { docs[which] = name; draw(); }, 700); };   // everything is drawn anew, and what was typed is gone
+    }
+    if (at('[id$=_submitBtn]')) { if (!event.isTrusted) window.sent++; else go('done'); }
+  });
+  main.addEventListener('keyup', event => { if (!event.target.matches('.rcmpaginatedselectinput')) return; if (event.key === 'Escape') { shut(event.target); event.target.value = kept.get(event.target) ?? ''; } else setTimeout(() => open(event.target, event.target.value), 150); });
+  main.addEventListener('focusout', event => { if (event.target.matches('.rcmpaginatedselectinput')) setTimeout(() => { if (!popup(event.target)) event.target.value = kept.get(event.target) ?? ''; }, 50); });
+}
+if (step === 'done') main.innerHTML = '<h2>Job Application</h2><p>Your application has been sent. Thank you!</p>';
+</script></body></html>
