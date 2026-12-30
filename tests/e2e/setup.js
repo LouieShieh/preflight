@@ -20,17 +20,17 @@ export const PROFILE = {
 
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
 
-/** settings: overrides for the profile's settings. claude: '', 'signed_out' or 'slow'. routes: see serve(). */
-export async function install({ settings = {}, claude = '', routes = {} } = {}) {
-  const server = await serve(routes);
-  const { port } = new URL(server.url);
+/** settings: overrides for the profile's settings. profile: sections that replace those of PROFILE. claude: '', 'signed_out' or 'slow'. routes, secure: see serve(). */
+export async function install({ settings = {}, profile = {}, claude = '', routes = {}, secure = false } = {}) {
+  const server = await serve(routes, { secure });
+  const { port, protocol } = new URL(server.url);
   const chrome = await launch({ extension: true, hosts: ['http://*/*'] });
   const home = path.join(chrome.folder, 'home'), documents = path.join(chrome.folder, 'documents'), letters = path.join(documents, 'letters');
   await Promise.all([home, letters].map(folder => mkdir(folder, { recursive: true })));
   // Bigger than one message to the extension may be, so it has to arrive in pieces
   await writeFile(path.join(documents, 'Ada_Resume.pdf'), PDF + '%'.repeat(1_500_000));
   await writeFile(path.join(documents, 'facts.md'), '- Measured 40 engine logs and found the slow gear.\n- Wrote a program for Bernoulli numbers.\n');
-  await writeFile(path.join(home, 'profile.json'), JSON.stringify({ ...PROFILE, settings,
+  await writeFile(path.join(home, 'profile.json'), JSON.stringify({ ...PROFILE, ...profile, settings,
     documents: { resume: path.join(documents, 'Ada_Resume.pdf'), facts: path.join(documents, 'facts.md'), cover_letters: letters } }));
   const environment = { PREFLIGHT_HOME: home, PREFLIGHT_TEST_VAULT: path.join(home, 'vault.json'), PREFLIGHT_CLAUDE: path.join(ROOT, 'tests/py/fake_claude.py'), PREFLIGHT_EXTENSION: path.join(chrome.folder, 'extension'), FAKE_CLAUDE: claude, FAKE_CLAUDE_LOG: path.join(home, 'claude.log') };
   execFileSync(process.env.PYTHON ?? 'python3', ['-c', 'import json, sys; from preflight import install; install.install(user_data=sys.argv[1], environment=json.loads(sys.argv[2]))',
@@ -44,7 +44,7 @@ export async function install({ settings = {}, claude = '', routes = {} } = {}) 
   }, message);
   return {
     chrome, server, app, send, home, letters,
-    url: (host, where) => `http://${host}:${port}${where}`,
+    url: (host, where) => `${protocol}//${host}:${port}${where}`,
     json: async name => JSON.parse(await readFile(path.join(home, name), 'utf8')),
     claudeCalls: async () => (await readFile(environment.FAKE_CLAUDE_LOG, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line)),
     /** The tab's id as extensions know it. */

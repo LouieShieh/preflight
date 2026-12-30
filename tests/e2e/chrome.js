@@ -17,6 +17,7 @@ export async function launch({ extension = false, hosts = [], env = {} } = {}) {
   const chrome = spawn(binary, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', '--no-first-run',
     '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic',
     '--host-resolver-rules=MAP * 127.0.0.1',   // every address leads to the test server, none to the internet
+    '--ignore-certificate-errors',             // which makes its own certificate
     '--window-size=1200,1400',
     ...(process.env.CI ? ['--no-sandbox'] : []), `--user-data-dir=${path.join(folder, 'profile')}`, 'about:blank'],
   { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
