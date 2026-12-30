@@ -109,6 +109,8 @@ function eeo(key, field, { profile }) {
 
 function date(value, field) {
   if (!parseDate(value)) return null;
+  if (CHOICE.includes(field.kind) && field.part === 'day') return choose(field.options.find(option => /^\d{1,2}$/.test(option.trim()) && +option === (parseDate(value).day ?? 1)));
+  if (CHOICE.includes(field.kind) && field.part === 'year') return choose(field.options.find(option => option.trim() === String(parseDate(value).year)));
   if (CHOICE.includes(field.kind)) return choose(pickers.pickDate(field.options, value));
   if (field.part === 'month') return { value: String(parseDate(value).month).padStart(2, '0') };
   if (field.part === 'day') return { value: String(parseDate(value).day ?? 1).padStart(2, '0') };
@@ -153,6 +155,15 @@ function workplace(field, { profile, job }) {
   return none(`None of the choices is a place the posting names (${places.join('; ')}).`);
 }
 
+/** "College Park, MD" -> {city: 'College Park', state: 'Maryland', country: 'United States'}. A place without a comma is only a city. */
+export function placeOf(location) {
+  const [city, ...rest] = String(location ?? '').split(',').map(part => part.trim()).filter(Boolean);
+  if (!city || /^(remote|hybrid|virtual|online)\b/i.test(city)) return {};
+  const code = rest.map(part => Object.keys(pickers.STATES).find(key => key === part.toUpperCase() || plain(pickers.STATES[key]) === plain(part))).find(Boolean);
+  const [country] = code ? ['United States'] : countriesIn(rest.at(-1) ?? city);
+  return { city, state: code && pickers.STATES[code], country };
+}
+
 /** Works on one entry of the education or experience list. */
 function entry(key, item, field, today = '') {
   const options = CHOICE.includes(field.kind) ? field.options : null;
@@ -165,6 +176,11 @@ function entry(key, item, field, today = '') {
     case 'current': {
       const now = !known(item?.end);
       return field.kind === 'checkbox' ? { checked: now } : yesNo(now, field);
+    }
+    case 'city': case 'state': case 'country': {
+      const place = placeOf(item?.location)[key];
+      const found = place && (options ? choose((key === 'country' ? pickers.pickCountry : key === 'state' ? pickers.pickState : pickers.pick)(options, place)) : text(place));
+      return found || (field.required ? { ask: 'Your profile does not say this.' } : { skip: 'Not in your profile' });
     }
     case 'degree': return options ? choose(pickers.pickDegree(options, value)) : text(value);
     case 'gpa': return known(value) ? (options ? choose(pickers.pickGpa(options, value)) : text(value)) : field.required ? { ask: 'Your profile has no GPA yet.' } : { skip: 'No GPA in your profile' };
@@ -280,12 +296,16 @@ function byKey(key, field, context) {
       ? { value: `${formatDate(get('availability.start'), 'long')} to ${formatDate(get('availability.end'), 'long')}` } : { ask: 'Your profile has no dates yet.' };
     case 'availability.salary': return known(get(key)) ? (options ? choose(pickers.pick(options, get(key))) : text(get(key))) : { ask: 'Your profile has no pay expectation.' };
 
-    case 'name.first': case 'name.last': case 'contact.email': case 'contact.phone': return text(get(key)) ?? { ask: 'Missing from your profile.' };
+    case 'contact.phone': if (known(get(key)) && /country code/.test(plain(`${field.label} ${field.hint ?? ''}`)) && !/^\+/.test(get(key))) return { value: `${pickers.callingCode(get('contact.phone_country'))} ${get(key)}`.trim() };
+    // falls through
+    case 'name.first': case 'name.last': case 'contact.email': return text(get(key)) ?? { ask: 'Missing from your profile.' };
     case 'name.middle': return text(get(key)) ?? { skip: 'No middle name in your profile' };
     case 'name.preferred': return text(get(key) || get('name.first'));
     case 'name.preferred_last': return text(get('name.last'));
     case 'name.full': return text([get('name.first'), get('name.middle'), get('name.last')].filter(Boolean).join(' '));
-    case 'name.suffix': case 'contact.phone_extension': case 'links.other': case 'education.second_major': return { skip: 'Not in your profile' };
+    case 'name.suffix': if (field.required) return { ask: 'How do you want to be addressed?' };
+    // falls through
+    case 'contact.phone_extension': case 'links.other': case 'education.second_major': return { skip: 'Not in your profile' };
     case 'contact.phone_type': return options ? choose(pickers.pick(options, get(key), 'Mobile', 'Cell', 'Cell phone', 'Home Cellular', 'Personal Cell', 'Personal Mobile', 'Cellular')) : text(get(key));
     case 'contact.phone_country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
     case 'links.all': return text(['linkedin', 'github', 'website'].map(name => get(`links.${name}`)).filter(Boolean).join('\n'));
@@ -297,6 +317,7 @@ function byKey(key, field, context) {
       return known(get('address.city')) ? { value: [get('address.city'), get('address.state'), field.kind === 'combobox' ? get('address.country') : ''].filter(Boolean).join(', '), search: get('address.city') } : null;
     case 'address.state': return options ? choose(pickers.pickState(options, get(key))) : text(get(key));
     case 'address.country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
+    case 'address.type': return choose(pickers.pick(options, 'Home', 'Current', 'Primary', 'Permanent', 'Residential', 'Mailing', 'Present'));
     case 'address.since': return field.required ? { ask: 'Your profile does not say since when you live there.' } : { skip: 'Not in your profile' };
     case 'address.postal_extension': return { skip: 'Not needed' };
     case 'account.code': return { ask: 'The site has sent you this code. Type it in yourself.' };

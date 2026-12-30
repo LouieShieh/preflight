@@ -73,7 +73,7 @@ export const RULES = [
   rule('availability.over_18', /(at least|over|minimum of|are you|above|currently) ?(the age of )?(18|eighteen)\b|\b18 (years|or older)|legal(ly)? (working )?age|age of majority|minimum (legal |working )?age\b/, { not: /^if|under 18|permit/ }),
   rule('history.convicted', /convict|felony|misdemeanor|criminal (record|history|offen)|plea?d(ed)? guilty/),
   rule('history.noncompete', /non-? ?compet|non-? ?solicit|restrictive covenant|garden leave|(agreement|contract\w*|obligation|restriction)s?\b.*(prevent|restrict|limit|prohibit|interfere|impact|hinder|on your employment)/, { not: /civilian|ethics/ }),
-  rule('history.government', /government (employee|official)|public official|employed by (the|a) (federal|state|u\.?s\.?) government|politically exposed/, { not: /family/ }),
+  rule('history.government', /government (employee|official)|public official|employed (by|with) (the |a |any )?((federal|state|local|u\.?s\.?) )?government|politically exposed/, { not: /family/ }),
   rule('history.relatives', /\brelatives?\b|\brelated to (any|an?|some)(one|body)?\b|family members?/, { kinds: CHOICE, not: /relative to|health care/ }),
   rule('history.knows', /\bknow ((any|some)(one|body)\b(.*\b(work|employ)| (at|from|in|within)\b)|any ((current|former|past|present|or) )*employees?\b)/, { kinds: CHOICE }),
   rule('history.applied_before', /\bfiled an application\b.*\bbefore\b|(previously|ever|before|already|last \d+|within the (last|past))\b.*\bappl(y|ied)\b|\bappl(y|ied)\b.*(before|previously|in the past|(past|last) \d+)/),
@@ -103,10 +103,11 @@ export const RULES = [
 
   // --- Contact -------------------------------------------------------------------------------------------------------------
   rule('contact.email', /(university|college|school|personal)[- ](issued )?e-?mail/),
+  rule('contact.email', /^(login|user ?name|user ?id)$/, { kinds: ['text'] }),   // on forms that make an account along the way
   rule('contact.email', /\be-?mail\b/, { short: true, not: /manager|supervisor|reference|referr|emergency|recruiter|parent|alternat|secondary|manage|opt/ }),
   rule('contact.phone_type', /(phone|device|number) (device )?type|type of (phone|device|number)/, { short: true }),
   rule('contact.phone_extension', /^(phone )?ext(ension)?\.?$|phone extension/, { short: true }),
-  rule('contact.phone_country', /country (phone |calling |dialing )?code|(phone|dial\w*|calling) (country )?code|phone country/, { short: true }),
+  rule('contact.phone_country', /country( ?\/ ?region)? (phone |calling |dialing )?code|(phone|dial\w*|calling) (country )?code|phone country/, { short: true, not: /number\b.*\(|digits/ }),
   rule('contact.phone', /\b(phone|mobile|cell(ular)?|telephone|contact number|téléphone)\b/, { short: true, not: /manager|supervisor|reference|emergency|recruiter|parent|alternat|secondary|\bios\b|android/ }),
   rule('links.all', /linked ?in.*(git ?hub|website|scholar|portfolio)|(git ?hub|website|scholar|portfolio).*linked ?in|^(relevant |other |any )*(links|urls)$/, { kinds: ['textarea'] }),
   rule('links.linkedin', /linked ?in/, { not: /how did you|hear|found/, kinds: TEXT }),
@@ -133,6 +134,7 @@ export const RULES = [
 
   // --- Address ------------------------------------------------------------------------------------------------------------------------
   rule('address.line2', /address( line)? ?(2|two)\b|\b(apt|apartment|suite|unit)\b/, { short: true }),
+  rule('address.type', /^address type$|^type of address$/, { kinds: CHOICE }),
   rule('address.since', /how long\b.*\baddress/),
   rule('address.line1', /address( line)? ?(1|one)\b|(street|mailing|home|current|permanent|postal|residential|physical) address|^(full )?address$|^street$/, { short: true, not: /e-?mail/ }),
   rule('address.full', /(permanent|mailing|home|current) address \(/, { kinds: TEXT }),
@@ -153,13 +155,13 @@ export const RULES = [
 // Inside a repeated block ("Work Experience 2") the labels are short and mean something else than on the main form.
 const SECTIONS = {
   experience: [
-    ['company', /company|employer|organi[sz]ation/], ['title', /title|position|role(?! desc)/], ['location', /location|city/],
+    ['company', /company|employer|organi[sz]ation/], ['title', /title|position|role(?! desc)/], ['city', /^city$/], ['state', /^(state|province|region)( ?(\/|or) ?\w+)*$/], ['country', /^country( ?\/ ?region)?$/], ['location', /location|city/],
     ['current', /current(ly)? (work|employ|position|role|job)|i (currently|presently|still)|present$/], ['start', /start|from|begin/],
     ['end', /\bend|\bto\b|until|finish/], ['description', /description|responsibilit|duties|summary|details/],
   ],
   education: [
     ['school', /school|university|college|institution/], ['degree', /degree|qualification/], ['minor', /minor/],
-    ['major', /field|major|discipline|subject|area of study|course/], ['gpa', /gpa|grade|result/],
+    ['major', /field|major|discipline|subject|area of study|branch of study|course/], ['city', /^city$/], ['state', /^(state|province|region)( ?(\/|or) ?\w+)*$/], ['country', /^country( ?\/ ?region)?$/], ['gpa', /gpa|grade|result/],
     ['current', /current(ly)? (attend|enroll|stud)|i (currently|presently|still)/], ['start', /start|from|begin|first year/],
     ['end', /\bend|\bto\b|graduat|complet|last year|until/],
   ],
@@ -171,6 +173,7 @@ export function classify(field) {
   if (!label) return null;
   if (field.section) {
     const found = SECTIONS[field.section.kind]?.find(([, pattern]) => pattern.test(label));
+    if (found && /^(school|degree|major)$/.test(found[0]) && /\b(2|second(ary)?|other|additional)$|^(second(ary)?|other|additional)\b/.test(label)) return null;   // "Major 2"
     if (found) return `${field.section.kind}[].${found[0]}`;
   }
   // One box to tick that starts with "I ..." is an agreement, whatever the question above it is about
@@ -180,7 +183,8 @@ export function classify(field) {
     if (kinds && !kinds.includes(field.kind)) continue;
     if (short && label.length > SHORT) continue;
     if (noDates && DATES.test(label)) continue;
-    if (yes.test(label) && !not?.test(label)) return key;
+    // The city or phone number in a block about a job is the employer's, not the user's
+    if (yes.test(label) && !not?.test(label)) return field.section && /^(address|contact|name)\./.test(key) ? null : key;
   }
   return fromOptions(field.options);
 }

@@ -66,6 +66,7 @@
     ] },
     { "id": "education", "title": "Education", "list": "education", "item": "School", "fields": [
       { "key": "school", "label": "School", "type": "text" },
+      { "key": "location", "label": "Location", "type": "text", "help": "e.g. College Park, MD" },
       { "key": "degree", "label": "Degree", "type": "text", "help": "e.g. Bachelor of Science" },
       { "key": "major", "label": "Major", "type": "text" },
       { "key": "minor", "label": "Minor", "type": "text" },

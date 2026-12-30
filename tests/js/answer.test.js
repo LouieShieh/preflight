@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { answer, countriesIn, mayAskClaude, assign } from '../../extension/content/answer.js';
+import { answer, countriesIn, mayAskClaude, assign, placeOf } from '../../extension/content/answer.js';
 
 const profile = {
   name: { first: 'Ada', last: 'Lovelace' }, contact: { email: 'ada@example.edu', phone: '240-555-0100' }, address: { city: 'College Park', state: 'Maryland', country: 'United States' },
@@ -224,4 +224,29 @@ test('a school that is still going on is not graduated from', () => {
   const box = { label: 'Graduated', kind: 'checkbox', section: { kind: 'education', index: 0 } };
   assert.deepEqual(ask('Graduated', undefined, box), { checked: false });
   assert.deepEqual(answer(box, { profile, job: {}, today: '2029-02-01' }), { checked: true });
+});
+
+test('where a school or job is does not come from your home address', () => {
+  assert.deepEqual(placeOf('Baltimore, MD'), { city: 'Baltimore', state: 'Maryland', country: 'United States' });
+  assert.deepEqual(placeOf('Toronto, Canada'), { city: 'Toronto', state: undefined, country: 'Canada' });
+  assert.deepEqual([placeOf('Remote'), placeOf(''), placeOf(undefined)], [{}, {}, {}]);
+  const job = { ...profile, experience: [{ company: 'Analytical Engines', location: 'Baltimore, MD' }] }, block = { kind: 'experience', index: 0 };
+  const there = (label, options, required = true) => answer({ label, kind: options ? 'select' : 'text', options, required, section: block }, { profile: job, job: {}, today: '2026-12-23' });
+  assert.deepEqual(there('City'), { value: 'Baltimore' });
+  assert.deepEqual(there('State/Province', ['Maine', 'Maryland']), { choice: 'Maryland' });
+  assert.deepEqual(there('Country', ['Canada', 'United States']), { choice: 'United States' });
+  assert.ok(ask('City', undefined, { section: block }).ask, 'the profile does not say where it was');
+  assert.ok(ask('City', undefined, { section: block, required: false }).skip);
+});
+
+test('a phone number with its country code, where the label wants one', () => {
+  const abroad = { ...profile, contact: { ...profile.contact, phone_country: 'United States' } };
+  assert.deepEqual(answer({ label: 'Phone number (country code & 10 digits)', kind: 'text', required: true }, { profile: abroad, job: {}, today: '2026-12-23' }), { value: '+1 240-555-0100' });
+  assert.deepEqual(ask('Phone'), { value: '240-555-0100' });
+});
+
+test('a second major is not the first one again', () => {
+  const school = (label, required) => ask(label, undefined, { section: { kind: 'education', index: 0 }, required });
+  assert.deepEqual(school('Branch of Study 1', true), { value: 'Mathematics' });
+  assert.equal(school('Branch of Study 2', true), null);
 });

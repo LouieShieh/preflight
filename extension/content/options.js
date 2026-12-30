@@ -3,7 +3,7 @@
 
 import { MONTHS, bare, overlap, parseDate, plain } from './text.js';
 
-const PLACEHOLDER = /^(-+|(please )?(select|choose|pick)( (one|an?|from|your|the|all)\b.*)?|none selected|-+ ?.{0,20} ?-+|)$/;
+const PLACEHOLDER = /^(-+|loading|make a selection|(please )?(select|choose|pick)( (one|an?|from|your|the|all)\b.*)?|none selected|-+ ?.{0,20} ?-+|)$/;
 
 export function real(options) {
   return options.filter(option => !PLACEHOLDER.test(plain(option).replace(/[.…]+$/, '')));
@@ -350,6 +350,8 @@ const COUNTRIES = [['United States', 'United States of America', 'USA', 'US'], [
   ['China', "People's Republic of China", 'Mainland China', 'China Mainland', 'Chinese'], ['South Korea', 'Korea, Republic of', 'Republic of Korea']];
 
 const CALLING = { 'united states': '+1', canada: '+1', china: '+86', 'hong kong': '+852', taiwan: '+886', singapore: '+65', india: '+91', 'united kingdom': '+44', ireland: '+353', germany: '+49', france: '+33', japan: '+81', 'south korea': '+82', australia: '+61' };
+
+export const callingCode = country => CALLING[plain(country)] ?? '';
 
 /** Does "+1", all that a closed list of calling codes shows, stand for this country? */
 export const isCallingCode = (text, country) => !!country && CALLING[plain(country)] === text.trim();
