@@ -14,7 +14,8 @@ export function isFinal(element) {
   const button = closest(element, CLICKABLE);
   if (!button) return false;
   const text = plain(buttonText(button));
-  return FINAL.test(text) || APPLY.test(text) || /submit-?(btn|button|application|resume)|btn-submit/i.test(`${button.id} ${button.className}`);
+  // iCIMS calls the "Next" button of its first page enterEmailSubmitButton
+  return FINAL.test(text) || APPLY.test(text) || !/^next( step| page)?$/.test(text) && /submit-?(btn|button|application|resume)|btn-submit/i.test(`${button.id} ${button.className}`);
 }
 
 export class Refused extends Error {}
@@ -33,8 +34,9 @@ export function press(element, { opensForm = false } = {}) {
   const box = element.getBoundingClientRect();
   const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, button: 0, view: window };
   fire(element, 'pointerdown', PointerEvent, { ...at, buttons: 1, pointerType: 'mouse', isPrimary: true });
+  const focused = document.activeElement;
   fire(element, 'mousedown', MouseEvent, { ...at, buttons: 1 });
-  element.focus?.({ preventScroll: true });
+  if (document.activeElement === focused) element.focus?.({ preventScroll: true });   // unless the page has put the cursor somewhere itself
   fire(element, 'pointerup', PointerEvent, { ...at, pointerType: 'mouse', isPrimary: true });
   fire(element, 'mouseup', MouseEvent, at);
   acting = true;
