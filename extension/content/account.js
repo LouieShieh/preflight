@@ -12,7 +12,7 @@ const TO_SIGN_UP = /^(create( an| a new| new)? account|sign up|register|new user
 const TO_SIGN_IN = /^(sign|log) ?in$|already have an account/;
 const REFUSED = /(wrong|incorrect|invalid|not match|doesn'?t match|not recogni[sz]ed|locked|try again).{0,60}|(password|e-?mail|account).{0,40}(wrong|incorrect|invalid|not found)/i;
 const CONFIRM = /(verif|confirm|activat)\w*.{0,40}(e-?mail|account|address)|(e-?mail|account|address).{0,40}(verif|confirm|activat)/i;
-const EXISTS = /already (exists|registered|in use|have an account|been (used|registered))|account exists/i;
+export const EXISTS = /already (exists|registered|in use|have an account|been (used|registered))|account exists/i;
 
 /**
  * Workday covers the buttons that create an account or sign in with a layer that only lets a person through: it takes our
@@ -118,6 +118,14 @@ export async function signIn(run, scan) {
   const link = button(TO_SIGN_UP);
   if (!link) return { ask: 'This site wants you to sign in, and I found no way to create an account. Sign in, and Preflight goes on after that.' };
   return swap(link, scan, passwords => passwords !== 1);
+}
+
+/** For a form that makes the account together with the application: {password} or {ask}. */
+export async function loginFor(run) {
+  if (!run.settings.create_accounts) return { ask: 'This form makes an account for you. Choose a password for it.' };
+  const saved = await find(run), { password } = saved ?? await run.call('account.create');
+  tried(run, { signUp: true, fresh: !saved });
+  return { password };
 }
 
 /** There already is an account. A password that is brand new or has just been refused is not the one of that account. */

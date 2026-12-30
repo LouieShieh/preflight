@@ -1,6 +1,6 @@
 // Works through an application: read the page, answer, fill, check, go on. Stops at Submit and wherever only the user can decide.
 
-import { complaints, signIn, signUp } from './account.js';
+import { EXISTS, complaints, loginFor, signIn, signUp } from './account.js';
 import { answer, assign, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
@@ -22,6 +22,7 @@ const today = () => { const now = new Date(); return `${now.getFullYear()}-${Str
 
 /** Boxes where a list only makes suggestions, so what is typed counts as well. */
 const FREE = /^(address\.line1|education(\[\])?\.school|experience\[\]\.(company|title))$/;
+const NO_THEN_NA = /\bif (no|not|none)\b.{0,40}\bn\/?a\b/;   // "If yes, please give your employee ID. If no, enter N/A"
 const POSTING = 400;   // characters. Less than that is not a posting a letter could be about
 const clip = text => (text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text);
 
@@ -65,7 +66,11 @@ export class Engine {
 
   async start() {
     const unwatch = watch({
-      onSubmit: () => { this.phase = 'submitting'; this.report({ phase: 'submitting', message: 'You pressed Submit. Waiting for the site to confirm.' }); },
+      onSubmit: () => {
+        this.phase = 'submitting';
+        this.report({ phase: 'submitting', message: 'You pressed Submit. Waiting for the site to confirm.', leaving: true });
+        if (this.login?.password) this.call('account.sent').catch(() => {});   // the form made an account as well
+      },
       onBlocked: () => this.say('needs_you', 'The page tried to submit by itself and Preflight stopped it. Press the button yourself if you want that.'),
       onTouch: event => this.touch(event),
       signingIn: () => ['signin', 'signup'].includes(pageKind(scan())),
@@ -204,7 +209,9 @@ export class Engine {
     if (this.signature(scan()) !== before && (this.moved = (this.moved ?? 0) + 1) < 10) { this.nudge = true; return; }   // the page went on in the meantime
     if (kind === 'job') return this.openForm();
     if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
-    if (this.tries.signIn || this.tries.signUp) { await this.call('account.confirm').catch(() => {}); this.tries = { again: this.tries.again }; this.report({ tries: this.tries }); }
+    const joining = fields.some(field => field.kind === 'password');   // the account is made with this very form
+    if (joining && this.tries.signUp && EXISTS.test(complaints())) return this.say('needs_you', `You already have an account here with ${this.profile.contact?.email}. Sign in, and Preflight goes on after that.`);
+    if (!joining && (this.tries.signIn || this.tries.signUp)) { await this.call('account.confirm').catch(() => {}); this.tries = { again: this.tries.again }; this.report({ tries: this.tries }); }
     await this.fillPage();
     this.go();
     if (!this.unsaved) await this.advance();
@@ -442,7 +449,10 @@ export class Engine {
   /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
   async decide(field, saved) {
     const context = this.context();
-    if (field.kind === 'password') return { result: { ask: 'Passwords are only filled in on sign-in pages.' } };
+    if (field.kind === 'password') {
+      this.login ??= await loginFor(this);
+      return { result: this.login.ask ? this.login : { value: this.login.password } };
+    }
     // The user's own earlier answer to exactly this question beats everything
     if (saved?.score === 1) { const result = this.fromText(field, saved.answer); if (result) return { result, source: 'saved' }; }
     if (field.kind === 'combobox') await this.loadOptions(field);
@@ -461,6 +471,10 @@ export class Engine {
       return { result: { skip: 'Not needed: Preflight fills in the form itself' } };
     }
     if (result) return { result, source: 'profile' };
+    if (NO_THEN_NA.test(plain(field.label)) && ['text', 'textarea'].includes(field.kind)) {
+      const list = scan(), before = list[list.findIndex(({ key }) => key === field.key) - 1];
+      if (before && /^no\b/i.test(current(before))) return { result: { value: 'N/A' }, source: 'profile' };
+    }
     if (saved) { const similar = this.fromText(field, saved.answer); if (similar) return { result: similar, source: 'saved', note: `From your answer to "${saved.question}"` }; }
     // Who the supervisor was or why a job ended: only the user knows
     if (field.section) return { result: field.required ? { ask: 'Your profile says nothing about this.' } : { skip: 'Not in your profile' } };
@@ -508,6 +522,10 @@ export class Engine {
         const file = typeof result.file === 'string' ? await this.document({ document: result.file }) : result.file, there = uploaded(field.element);
         // A second upload would not replace the first one but send both
         if (typeof result.file === 'string' && there.includes(file.name)) return this.note(field, 'filled', { source, note, value: now, ...more });
+        // iCIMS reads the page again after an upload, and may write the name of the file differently
+        if (typeof result.file === 'string' && there.length && this.tries.files?.[field.key] === file.name) return this.note(field, 'filled', { source, note, value: now, ...more });
+        this.tries = { ...this.tries, files: { ...this.tries.files, [field.key]: file.name } };
+        this.report({ tries: this.tries, leaving: true });
         if (there.length) note = `Also attached from before: ${there.join(', ')}. Remove it if it should not be sent.`;
         await fill(field, { file });
       }
@@ -523,7 +541,7 @@ export class Engine {
     } catch (error) {
       if (error.name !== 'Error' || error instanceof Refused || error instanceof Stopped) throw error;
       const own = field.kind === 'combobox' && decline(field.options ?? []);
-      this.note(field, field.required || !own ? 'failed' : 'skipped', { source, note: error.message, value: current(field), wanted: result.file ? undefined : shown, ...more });
+      this.note(field, field.required || !own ? 'failed' : 'skipped', { source, note: error.message, value: current(field), wanted: result.file || field.kind === 'password' ? undefined : shown, ...more });
     }
   }
 
@@ -624,6 +642,12 @@ export class Engine {
     return field.signature ? `Please sign with your name in ${name}.` : `${name} needs your answer.`;
   }
 
+  /** On iCIMS "Submit Profile" comes first and the employer's questions after it. */
+  lastWord(next) {
+    const { index = 0, total = 0 } = progress() ?? {}, more = index ? total - index : 0;
+    return `Everything is filled in. Read it once more, then press ${next.text}.${more > 0 ? ` ${more === 1 ? 'One more step follows' : `${more} more steps follow`}, and Preflight goes on there.` : ''}`;
+  }
+
   /** Does Preflight press the button that leads on by itself? */
   goesOn(next) { return !!this.settings.autopilot && !!next?.sure && !next.final; }
 
@@ -644,7 +668,7 @@ export class Engine {
     if (next.final) {
       await this.call('application.record', { job: this.brief(), state: 'ready', answers: this.log() });
       next.button.scrollIntoView({ block: 'center' });
-      return this.say('ready', `Everything is filled in. Read it once more, then press ${next.text}.`, { open: [] });
+      return this.say('ready', this.lastWord(next), { open: [] });
     }
     if (!this.settings.autopilot || !next.sure) {
       return this.say('needs_you', next.sure ? `This page is done. Press ${next.text} when you are ready.` : `This page is done. "${next.text}" might already send the application, so I leave it to you.`, { open: [] });
@@ -663,7 +687,7 @@ export class Engine {
       for (const field of fields) this.check(field);
       return this.say('needs_you', `The site did not accept this page: ${oneLine(errors[0])}`, { open: this.open().map(({ item }) => item.id) });
     }
-    if (!moved) return this.say('needs_you', `I pressed ${next.text}, but the page did not change. Please have a look.`);
+    if (!moved) return this.say('needs_you', botCheck() ? 'This site wants to check that you are human. Do that, and Preflight goes on after it.' : `I pressed ${next.text}, but the page did not change. Please have a look.`);
     this.nudge = true;
   }
 
@@ -707,7 +731,7 @@ export class Engine {
     if (open.length) return this.wait(open, next);
     // The last answer is in, so the page can be finished without another press
     if (this.waiting) { this.nudge = true; this.visits.clear(); return; }
-    this.say(next?.final ? 'ready' : 'needs_you', next?.final ? `Everything is filled in. Read it once more, then press ${next.text}.` : 'This page is done. Press Continue here or go on yourself.', { open: [] });
+    this.say(next?.final ? 'ready' : 'needs_you', next?.final ? this.lastWord(next) : 'This page is done. Press Continue here or go on yourself.', { open: [] });
   }
 
   show({ id }) {
