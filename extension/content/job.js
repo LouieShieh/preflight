@@ -1,6 +1,6 @@
 // Which job is this? Company, title, place and the text of the posting, for the answers and the cover letter.
 
-import { oneLine, textOf, visible } from './dom.js';
+import { oneLine, textOf, until, visible } from './dom.js';
 import { payIn } from './pay.js';
 import { tenant } from './steps.js';
 import { companyName, spelled } from './text.js';
@@ -113,7 +113,15 @@ const SITES = [
     // career4.successfactors.com belongs to many companies. Their own pages say more, so this is for runs that begin here
     const [, title = ''] = /^Career Opportunities: (.+?)(?: \(\d+\))?$/.exec(oneLine(document.title)) ?? [], text = first(document, '.jobDisplay', '#jobAppPageTitle');
     return fromMicrodata(document) ?? { company: spelled(tenant(), text) || titleCase(tenant()), title, text };
-  } }, { ats: 'Taleo', host: /taleo\.net$/ }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
+  } }, { ats: 'Taleo', host: /taleo\.net$/, async read() {
+    // The page comes with empty lines, and a script fills them in
+    const panels = () => [...document.querySelectorAll('.requisitionDescription .contentlinepanel')].filter(visible), filled = () => panels().some(line => textOf(line).length > 200);
+    if (!panels().length || !(filled() || await until(filled, 4000))) return null;
+    const lines = panels().map(line => oneLine(textOf(line))), of = name => lines.map(line => new RegExp(`^(?:${name})\\s*:\\s*([\\p{L}\\d].*)$`, 'iu').exec(line)?.[1]).find(Boolean) ?? '';
+    const zone = location.hostname.split('.')[0], text = strip(panels().map(line => `<div>${line.innerHTML}</div>`).join('')), posted = new Date(of('Job Posting|Posting Date'));
+    return { company: spelled(zone, `${document.title} ${text}`) ?? (of('Company|Agency|Employer') || titleCase(zone)), title: /^Job Description - (.+?)(?: \([\w-]+\))?$/.exec(oneLine(document.title))?.[1] ?? first(document, 'meta[property="og:title"]'),
+      location: of('Primary Location|Location').split('-').slice(1, 3).reverse().join(', '), text, released: Number.isNaN(+posted) ? '' : `${posted.getFullYear()}-${String(posted.getMonth() + 1).padStart(2, '0')}-${String(posted.getDate()).padStart(2, '0')}` };
+  } }, { ats: 'Eightfold', host: /eightfold\.ai$/ }, { ats: 'BambooHR', host: /bamboohr\.com$/ }, { ats: 'Rippling', host: /rippling\.com$/ },
   { ats: 'Jobvite', host: /jobvite\.com$/ }, { ats: 'JazzHR', host: /applytojob\.com$/ }, { ats: 'Recruitee', host: /recruitee\.com$/ }, { ats: 'Teamtailor', host: /teamtailor\.com$/ }, { ats: 'Breezy', host: /breezy\.hr$/, async read() {
     const posting = await page(location.pathname.replace(/\/apply\/?$/, '')), about = /^(.+) at (.+)$/.exec(oneLine(posting.title));
     return { company: about?.[2], title: about?.[1], location: first(posting, '.location span'), text: strip(posting.querySelector('.description')?.innerHTML) };
