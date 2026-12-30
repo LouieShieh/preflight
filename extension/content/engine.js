@@ -1,6 +1,6 @@
 // Works through an application: read the page, answer, fill, check, go on. Stops at Submit and wherever only the user can decide.
 
-import { EXISTS, complaints, loginFor, signIn, signUp } from './account.js';
+import { EXISTS, acceptStatement, complaints, loginFor, signIn, signUp } from './account.js';
 import { answer, assign, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
 import { inside, oneLine, settled, sleep, until } from './dom.js';
@@ -8,7 +8,7 @@ import { Refused, buttonText, press, pressNext, touched, watch } from './guard.j
 import { readJob } from './job.js';
 import { classify, forbidsAi } from './match.js';
 import { decline, isCallingCode, levelOf, pick, pickSimilar, real } from './options.js';
-import { adders, applyButton, botCheck, cards, emailSignIn, entryButton, nextButton, pageErrors, pageKind, pageText, progress, saveButton } from './steps.js';
+import { adders, applyButton, botCheck, cards, emailSignIn, entryButton, expandButton, nextButton, pageErrors, pageKind, pageText, progress, saveButton } from './steps.js';
 import { current, editing, entryForm, scan, uploaded } from './scan.js';
 import { bare, formatDate, overlap, plain } from './text.js';
 import { fill, like, readOptions } from './widgets.js';
@@ -83,6 +83,7 @@ export class Engine {
       while (!this.stopped) {
         await settled();
         if (this.stopped) break;
+        if (seen === null || this.nudge) await this.expand();
         const fields = scan();
         const now = this.signature(fields);
         if (now === seen && !this.nudge) { this.lookAgain(); if (!this.nudge) await sleep(500); continue; }
@@ -106,6 +107,28 @@ export class Engine {
   }
 
   stop() { this.stopped = true; }
+
+  /** Open the closed parts of a form, which hide its questions. */
+  async expand() {
+    const button = expandButton();
+    if (!button) return;
+    press(button);
+    await until(() => !expandButton(), 2000);
+    await settled();
+  }
+
+  /**
+   * This field as it is on the page now, or null. An answer or an upload can make a page draw itself anew, with its parts
+   * closed again. The old elements still take a text, but nobody would ever see it.
+   */
+  async fresh(field) {
+    if (field.element.isConnected) return field;
+    this.redrawn = true;
+    const id = this.id(field);
+    if (!this.find(id)) await this.expand();
+    const now = this.find(id);
+    return now && { ...now, options: now.options ?? field.options, searchable: field.searchable };
+  }
 
   /** Called before anything on the page is changed. */
   go() { if (this.stopped) throw new Stopped(); }
@@ -210,6 +233,7 @@ export class Engine {
     if (kind === 'job') return this.openForm();
     if (kind === 'other') return this.say('needs_you', 'I see no application form here. Open it, and Preflight starts by itself.');
     const joining = fields.some(field => field.kind === 'password');   // the account is made with this very form
+    if (joining && this.settings.create_accounts) await acceptStatement(this);
     if (joining && this.tries.signUp && EXISTS.test(complaints())) return this.say('needs_you', `You already have an account here with ${this.profile.contact?.email}. Sign in, and Preflight goes on after that.`);
     if (!joining && (this.tries.signIn || this.tries.signUp)) { await this.call('account.confirm').catch(() => {}); this.tries = { again: this.tries.again }; this.report({ tries: this.tries }); }
     await this.fillPage();
@@ -262,24 +286,39 @@ export class Engine {
       this.recorded = true;
       await this.call('application.record', { job: this.brief(), state: 'started' });
     }
+    // The résumé goes first: many sites read it and write what they found into the form, or draw the form anew
+    const handled = new Set(), papers = scan().filter(field => field.kind === 'file' && !field.section?.form && classify(field) !== 'docs.cover_letter');
+    if (papers.length) {
+      await this.fillFields(papers, handled);
+      await settled();
+      await this.expand();
+    }
+    this.redrawn = this.anew = false;
     await this.addBlocks();
-    // Answers can reveal more questions, so read the page again until nothing new shows up
-    const handled = new Set();
+    // Text that was put in again can bring back a list that depends on it
+    const unseen = () => scan().filter(field => !field.section?.form && !handled.has(this.id(field)));
+    for (let round = 0; round < 3 && !this.stopped && (!round || unseen().length); round++) {
+      await this.fillNew(handled);
+      if (!round) await this.fillEntries();
+      await this.refill();
+    }
+    for (const field of unseen()) if (field.required && !current(field)) this.note(field, 'ask', { note: 'This question came up at the very end. Please answer it.' });
+    for (const field of scan()) this.check(field);
+    this.report({ items: [...this.items.values()] });
+  }
+
+  /** Answers can reveal more questions, so read the page again until nothing new shows up. */
+  async fillNew(handled) {
     for (let pass = 0; pass < 8 && !this.stopped; pass++) {
+      if (pass) await this.restore();
       const onPage = scan().filter(field => !field.section?.form), todo = onPage.filter(field => !handled.has(this.id(field)));
       this.wholeAddress = !onPage.some(field => ['address.city', 'address.postal'].includes(classify(field)));
       if (!todo.length) break;
-      // The résumé goes first: many sites read it and overwrite fields with what they found
-      todo.sort((a, b) => (b.kind === 'file') - (a.kind === 'file'));
       yearFirst(todo);
       this.order = Object.fromEntries(['experience', 'education'].map(kind => [kind, this.arrange(kind, onPage)]));
       await this.fillFields(todo, handled);
       await settled();
     }
-    await this.fillEntries();
-    await this.refill();
-    for (const field of scan()) this.check(field);
-    this.report({ items: [...this.items.values()] });
   }
 
   // --- Jobs and schools that a page takes one by one -------------------------------------------------------------------------------------------
@@ -366,10 +405,25 @@ export class Engine {
     return false;
   }
 
+  /** After the page has drawn its form anew: open the closed parts, and bring back the jobs and schools it forgot. */
+  async restore() {
+    await this.expand();
+    if (!this.redrawn) return;
+    this.redrawn = false;
+    this.anew = true;
+    await this.addBlocks();
+  }
+
   /** Some pages empty a field when a later one changes. Put the same answers in again, twice at most. */
   async refill() {
     for (let round = 0; round < 2 && !this.stopped; round++) {
-      const lost = scan().filter(field => { const item = this.items.get(this.id(field)); return item?.status === 'filled' && item.value && !['file', 'checkbox'].includes(field.kind) && !current(field) && !this.isTouched(field); });
+      await this.restore();
+      const lost = scan().filter(field => {
+        const item = this.items.get(this.id(field)), now = current(field);
+        if (item?.status !== 'filled' || !item.value || field.kind === 'file' || this.isTouched(field)) return false;
+        // A form that was drawn anew may show what the site knew before
+        return field.kind === 'checkbox' ? this.anew && !now && item.value === 'checked' : !now || (this.anew && plain(now) !== plain(item.value));
+      });
       if (!lost.length) return;
       for (const field of lost) {
         const { value, source, problems, note } = this.items.get(this.id(field));
@@ -414,7 +468,8 @@ export class Engine {
     for (let field of fields) {
       if (this.stopped) return;
       const id = this.id(field);
-      if (!field.element.isConnected) field = this.find(id) ?? field;   // an answer above made the page draw itself again
+      field = await this.fresh(field);
+      if (!field) continue;   // comes back in the next pass if it is still on the page
       handled.add(id);
       const existing = this.items.get(id);
       if (this.isTouched(field)) { this.note(field, 'yours', { value: current(field) }); continue; }
@@ -510,8 +565,8 @@ export class Engine {
   /** Carry out a decision and write down how it went. */
   async apply(field, { result, source, note, ...more }) {
     this.go();
-    // The page may have drawn this field anew since it was read
-    if (!field.element.isConnected) field = { ...field, ...this.find(this.id(field)), options: field.options, searchable: field.searchable };
+    field = await this.fresh(field);
+    if (!field) return;
     if (result.ask) return this.note(field, 'ask', { note: result.ask, value: current(field) });
     if (result.skip) return this.note(field, current(field) ? 'kept' : 'skipped', { note: result.skip, value: current(field) });
     const shown = result.file ?? result.choice ?? result.choices?.join(', ') ?? result.value ?? (result.checked ? 'checked' : 'not ticked');
@@ -526,8 +581,9 @@ export class Engine {
         if (typeof result.file === 'string' && there.length && this.tries.files?.[field.key] === file.name) return this.note(field, 'filled', { source, note, value: now, ...more });
         this.tries = { ...this.tries, files: { ...this.tries.files, [field.key]: file.name } };
         this.report({ tries: this.tries, leaving: true });
-        if (there.length) note = `Also attached from before: ${there.join(', ')}. Remove it if it should not be sent.`;
+        if (there.length && field.element.nodeName === 'INPUT') note = `Also attached from before: ${there.join(', ')}. Remove it if it should not be sent.`;
         await fill(field, { file });
+        this.redrawn ||= !field.element.isConnected;
       }
       else if (result.checked !== undefined) await fill(field, { checked: result.checked });
       else if (field.kind === 'combobox' && result.choices) await fill(field, { choices: result.choices });
@@ -650,6 +706,17 @@ export class Engine {
 
   /** Does Preflight press the button that leads on by itself? */
   goesOn(next) { return !!this.settings.autopilot && !!next?.sure && !next.final; }
+
+  /** What a sign-up page asks besides e-mail and password. Returns the names of the required fields that are still empty. */
+  async answerRest(fields) {
+    for (const field of fields) {
+      this.go();
+      const decision = await this.decide(field);
+      if (typeof decision === 'string') this.note(field, field.required ? 'ask' : 'skipped', { note: 'Your profile says nothing about this.' });
+      else await this.apply(field, decision);
+    }
+    return scan().filter(field => field.required && field.kind !== 'password' && !current(field)).map(field => field.label);
+  }
 
   /** Name what is open and wait for it. */
   wait(open, next) {

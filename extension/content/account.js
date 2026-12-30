@@ -2,8 +2,9 @@
 
 import { all, closest, oneLine, settled, textOf, until, visible } from './dom.js';
 import { buttonText, pressNext } from './guard.js';
-import { clickable, pageErrors } from './steps.js';
+import { botCheck, clickable, pageErrors } from './steps.js';
 import { plain } from './text.js';
+import { current } from './scan.js';
 import { fill } from './widgets.js';
 
 const CREATE = /^(create( an| my| your)? account|create( your)? (login|profile)|sign up|register|join)$/;
@@ -53,9 +54,10 @@ const tried = (run, what) => { run.tries = { ...run.tries, ...what }; run.report
 
 /** Everything is typed in, and the last press is the user's. */
 function handOver(run, submit, { first = '', onPress } = {}) {
-  if (onPress) layerOf(submit).addEventListener('click', event => { if (event.isTrusted && !run.stopped) onPress(); }, { capture: true });
+  if (onPress) (layerOf(submit) ?? submit).addEventListener('click', event => { if (event.isTrusted && !run.stopped) onPress(); }, { capture: true });
   submit.scrollIntoView({ block: 'center', behavior: 'instant' });
   tried(run, { handed: true });
+  if (!layerOf(submit)) return { ask: `${first}Everything is filled in and the password is saved. This site wants to check that you are human: do that, then press ${buttonText(submit)}. Preflight goes on after that.` };
   return { ask: `${first}Everything is filled in and the password is saved. This site only accepts a click from a person here, so please press ${buttonText(submit)} yourself. Preflight goes on after that.` };
 }
 
@@ -120,10 +122,32 @@ export async function signIn(run, scan) {
   return swap(link, scan, passwords => passwords !== 1);
 }
 
+const STATEMENT = /\bread and (accept|agree|acknowledge)\b.*\b(privacy|terms)|\baccept (the |our )?(data )?(privacy|terms)/i;
+const ACCEPT = /^(i )?(accept|agree|acknowledge)( all)?$/;
+
+/** A link that opens the privacy statement in a window, where it has to be accepted. True if there is nothing left to accept. */
+export async function acceptStatement(run) {
+  const link = clickable().find(item => STATEMENT.test(buttonText(item)) && (item.getAttribute('aria-haspopup') === 'dialog' || item.id === 'dataPrivacyId'));
+  if (!link || run.accepted) return true;
+  if (!run.settings.accept_terms) return false;
+  const buttons = () => clickable().filter(item => ACCEPT.test(plain(buttonText(item)))), before = new Set(buttons());
+  pressNext(link);
+  const accept = await until(() => buttons().find(item => !before.has(item)), 8000);
+  if (!accept) return false;
+  pressNext(accept);
+  run.accepted = true;
+  await until(() => !visible(accept), 5000);
+  await settled();
+  return true;
+}
+const UNREAD = 'Read the privacy statement and accept it if you agree';
+
 /** For a form that makes the account together with the application: {password} or {ask}. */
 export async function loginFor(run) {
   if (!run.settings.create_accounts) return { ask: 'This form makes an account for you. Choose a password for it.' };
-  const saved = await find(run), { password } = saved ?? await run.call('account.create');
+  const saved = await find(run);
+  if (saved?.state === 'active') return { ask: `You already have an account here with ${saved.email}. Sign in with it, and Preflight goes on after that.` };
+  const { password } = saved ?? await run.call('account.create');
   tried(run, { signUp: true, fresh: !saved });
   return { password };
 }
@@ -162,14 +186,18 @@ export async function signUp(run, scan) {
   if (run.stopped) return null;
   tried(run, { signUp: true, fresh: !saved });
 
-  const terms = fields.filter(field => field.kind === 'checkbox' || field.kind === 'checkboxes');
+  const terms = fields.filter(field => (field.kind === 'checkbox' || field.kind === 'checkboxes') && !current(field));
+  const open = await run.answerRest(fields.filter(field => field !== email && field.kind !== 'password' && !terms.some(term => term.required || terms.length === 1 ? term === field : false)));
+  if (run.stopped) return null;
+  if (open.length) return { ask: `The account is filled in and its password is saved. ${open.length === 1 ? `"${open[0]}" needs` : `${open.length} fields, from "${open[0]}" on, need`} your answer. Then press ${submit ? buttonText(submit) : 'the button'}, and Preflight goes on after that.` };
+  if (!await acceptStatement(run)) return { ask: `The account is filled in and its password is saved. ${UNREAD}, then press ${submit ? buttonText(submit) : 'the button that creates the account'}.` };
   if (terms.some(field => field.required || terms.length === 1) && !settings.accept_terms) {
     return { ask: 'The account is filled in and its password is saved. Read the terms, tick them if you agree, and press the button to create the account.' };
   }
   for (const field of terms.filter(field => field.required || terms.length === 1)) await fill(field, field.kind === 'checkbox' ? { checked: true } : { choices: field.options });
   if (!submit) return { ask: 'Everything is filled in, but I could not find the button that creates the account. Please press it.' };
   // From here on the account may exist: a page that comes next has to sign in, not sign up again
-  if (layerOf(submit)) return handOver(run, submit, { onPress: () => call('account.sent').catch(() => {}) });
+  if (layerOf(submit) || botCheck()) return handOver(run, submit, { onPress: () => call('account.sent').catch(() => {}) });
   const { gone, error } = await send(submit, scan);
   if (gone) return null;
   if (EXISTS.test(error)) return account.own && button(TO_SIGN_IN) ? null : taken(run, account);
