@@ -9,6 +9,7 @@ const CONTROL = 'input, select, textarea, [contenteditable="true"], [contentedit
 const IGNORED_TYPES = new Set(['hidden', 'submit', 'button', 'image', 'reset', 'range', 'color']);
 const NOT_THE_FORM = 'header, nav, footer, [role="search"], [role="navigation"], #onetrust-consent-sdk, [id*="cookie" i], [class*="cookie-" i], '
   + '.iti__country-container, .iti__flag-container, .iti__dropdown-content, .grecaptcha-badge, [data-preflight], '
+  + 'input.dropdown-search, '   // the search box in an open list of iCIMS
   // Chat windows have a text box and a file button of their own
   + '[class*="oda-chat"], [id*="oda-chat"], [id*="chat-widget" i], [class*="chat-widget" i], [id*="chatbot" i], [class*="chatbot" i], #intercom-container, .intercom-lightweight-app, #drift-widget-container';
 const TRAP = /\brobots?\b|honey ?pot|leave (this|it|the)?.{0,20}(blank|empty)|if you('| a)re (a )?human|do not (fill|enter)/i;
@@ -100,10 +101,10 @@ function ownLabel(element, without = []) {
   const labels = oneLine([...(element.labels ?? [])].map(label => textOf(label, { skip })).join(' '));
   if (labels) return labels;
   const name = oneLine(element.getAttribute('aria-label'));
-  if (element.nodeName !== 'BUTTON' || kindOf(element) !== 'combobox') return name;
-  // A dropdown button may be called "Country Canada Required": the question, then the value it shows. In the questionnaires of
+  if (element.nodeName === 'INPUT' || kindOf(element) !== 'combobox') return name;
+  // A dropdown may be called "Country Canada Required": the question, then the value it shows. In the questionnaires of
   // Workday it is just "Select One Required", and the question is somewhere else
-  const shown = oneLine(element.textContent), asks = name.replace(/\s+required$/i, '');
+  const shown = oneLine(element.textContent), asks = name.replace(/\s+required$/i, '').replace(/&(#0?39|quot|amp);/g, (code, name) => ({ quot: '"', amp: '&' })[name] ?? "'");   // iCIMS writes "Bachelor&#039;s"
   return shown && asks.endsWith(shown) ? asks.slice(0, -shown.length).trim() : asks;
 }
 
@@ -166,11 +167,15 @@ function common(elements) {
 
 // --- Repeated blocks ("Work Experience 2") -------------------------------------------------------------------------------------
 
-const BLOCK = [['experience', /^(work |professional |relevant )?(experience|history|employment|employment history|job|position)\s*#?\s*(\d+)?$/i], ['education', /^(education|school|education history)\s*#?\s*(\d+)?$/i]];
+const BLOCK = [['experience', /^(work |professional |relevant |current |previous |former )?(experience|history|employment|employment history|job|position)\s*[#(]?\s*(\d+)?\)?$/i],
+  ['education', /^(college |higher |formal )?(education|school|education history)\s*[#(]?\s*(\d+)?\)?$/i]];
 
 // Oracle shows jobs and schools as cards, and one form at a time opens to add or change one of them
 const ENTRY_FORM = '.standard-apply-flow-timeline-form, .app-dialog__container-apply-flow';
 export const entryForm = () => all(ENTRY_FORM).find(visible) ?? null;
+
+/** "Addresses (1)* required." is the heading of a group on iCIMS. */
+const groupName = text => oneLine(text).replace(/\s*[*✱]\s*(required\.?)?\s*$/i, '');
 
 /** Which entry of the profile that form is open for. The page does not say it, so the engine notes it here. */
 export const editing = { entry: 0 };
@@ -187,9 +192,11 @@ function sectionOf(element) {
     if (up.matches('form, body')) return undefined;
     if (!up.matches('fieldset, section, [role="group"], [role="region"], [aria-labelledby], [data-automation-id*="workExperience" i], [data-automation-id*="education" i]')) continue;
     const heading = referenced(up, 'aria-labelledby')[0] ?? up.querySelector(':scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > div > h3, :scope > div > h4');
-    const text = oneLine(heading ? textOf(heading) : up.getAttribute('aria-label'));
+    const text = groupName(heading ? textOf(heading) : up.getAttribute('aria-label'));
     for (const [kind, pattern] of BLOCK) {
       const match = pattern.exec(text);
+      // "Work Experience" around "Work Experience (1)" also holds questions that are about no job in particular
+      if (match && !match.at(-1) && [...up.querySelectorAll('legend')].some(legend => /\d/.test(pattern.exec(groupName(textOf(legend)))?.at(-1) ?? ''))) return undefined;
       if (match) return { kind, index: +(match[match.length - 1] ?? 0) - 1, block: up };
     }
   }
@@ -204,7 +211,7 @@ function optionText(element) {
   const label = ownLabel(element, question ? referenced(question, 'aria-labelledby') : []);
   if (label) return cleanLabel(label);
   const box = parent(element), alone = [...box.querySelectorAll('input:not([type="hidden"])')].length < 2;
-  return cleanLabel(alone ? textOf(box) : textAfter(element)) || (/[a-z]{2}/i.test(element.value) ? element.value : '');
+  return cleanLabel(alone ? textOf(box) || textAfter(box) : textAfter(element)) || (/[a-z]{2}/i.test(element.value) ? element.value : '');
 }
 
 /** <input type="radio"> I agree<br><input type="radio"> I don't */
@@ -250,7 +257,10 @@ function choiceGroups(list, controls) {
   return [...groups.values()];
 }
 
-const required = (elements, wrapper, label) => elements.some(element => element.required || element.getAttribute('aria-required') === 'true'
+/** iCIMS puts the star into an element of its own next to the label. */
+const starred = wrapper => [...wrapper.querySelectorAll('[class*="required" i]')].some(mark => /^[*✱]( ?required\.?)?$/i.test(oneLine(mark.textContent)) && visible(mark));
+
+const required = (elements, wrapper, label) => starred(wrapper) || elements.some(element => element.required || element.getAttribute('aria-required') === 'true'
     || (element.nodeName === 'BUTTON' && /\srequired$/i.test(element.getAttribute('aria-label') ?? '')))
   || /[*✱]|\(required\)/i.test(label) || wrapper.getAttribute('aria-required') === 'true' || !!wrapper.querySelector('[aria-required="true"]')
   || [...wrapper.querySelectorAll('label, legend, [class*="label" i], [class*="title" i]')].slice(0, 4)
@@ -328,11 +338,16 @@ export function scan(root = document) {
       const outer = asked ? usable(oneLine(textOf(asked))) : group && (field.part || inside(group, wrapper)) ? usable(groupLabel(group)) : null;
       const button = first.type === 'file' ? menuButton(first) : null;
       raw = button ? button.getAttribute('attachment-label') : (first.type === 'file' ? outer ?? nearby() ?? own : own ?? outer ?? (shared && !labelBefore(first, wrapper) ? usable(first.placeholder) : null) ?? nearby())
-        ?? usable(first.placeholder) ?? (first.nodeName === 'BUTTON' ? usable(oneLine(first.textContent)) : null) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
+        ?? usable(first.placeholder) ?? (first.nodeName === 'BUTTON' ? usable(oneLine(first.textContent)) : null) ?? labelBefore(wrapper, parent(wrapper)) ?? oneLine(first.name ?? first.id).replace(/(?<=[a-z])(?=[A-Z])/g, ' ').replace(/^c (?=[A-Z])/, '').replace(/[_\-[\].]+/g, ' ');
       if (first.nodeName === 'SELECT') field.options = [...first.options].map(option => oneLine(option.textContent));
     }
     field.kind = kind;
     field.label = cleanLabel(raw).slice(0, 700);
+    if (/^(type|number)\b/i.test(field.label) && field.label.length < 60) {
+      // "Type" and "Number" in a box that is called "Phones (1)"
+      const [, thing] = /^(phone|address|e-?mail)/i.exec(groupName(textOf(closest(first, 'fieldset')?.querySelector('legend') ?? document.createElement('i')))) ?? [];
+      if (thing) field.label = `${thing} ${field.label.toLowerCase()}`;
+    }
     if (first.type === 'file') field.label = field.label.replace(/(?<=\S)\s+(choose (a )?file|no file (chosen|selected)|browse)\b.*$/i, '');
     const described = referenced(first, 'aria-describedby').map(node => textOf(node)).join(' ');
     field.hint = oneLine([first.placeholder, described].filter(Boolean).join(' ')).slice(0, 400);
@@ -364,16 +379,23 @@ export function scan(root = document) {
   }).filter(field => !TRAP.test(field.label) && !TRAP.test(field.element.name ?? '') && !/captcha/i.test(field.element.name ?? field.element.id) && !/beecatcher/i.test(field.element.getAttribute('data-automation-id') ?? ''));
 }
 
-/** Workday empties the input after an upload and lists the files below it. */
+// Some sites take the file, empty the input and show the name of the file somewhere near it
+const UPLOADS = [['[data-automation-id="attachments-FileUpload"]', '[data-automation-id="file-upload-item-name"]'], ['[class*="iCIMS_InfoData"]', '[id$="_FileNameLabel"]']];
+
+/** The files the site already has for this field. */
 export function uploaded(element) {
-  const box = closest(element, '[data-automation-id="attachments-FileUpload"]');
-  return box ? [...box.querySelectorAll('[data-automation-id="file-upload-item-name"]')].map(name => oneLine(textOf(name))).filter(Boolean) : [];
+  for (const [around, name] of UPLOADS) {
+    const box = closest(element, around);
+    if (box) return [...box.querySelectorAll(name)].filter(visible).map(name => oneLine(textOf(name))).filter(Boolean);
+  }
+  return [];
 }
 
 /** What the field holds now, as text. Empty when unanswered. */
 export function current(field) {
   const { element, elements, kind } = field;
   if (kind === 'file') return (element.files?.length ? [...element.files].map(file => file.name) : uploaded(element)).join(', ');
+  if (kind === 'password') return element.value ? '••••••••' : '';   // never the password itself: what this returns is kept and shown
   if (kind === 'checkbox') return isOn(element) ? 'checked' : '';
   if (kind === 'select') return element.value === '' ? '' : real([oneLine(element.selectedOptions[0]?.textContent)])[0] ?? '';
   if (element.nodeName === 'SELECT') return [...element.selectedOptions].map(option => oneLine(option.textContent)).join(', ');
@@ -392,12 +414,10 @@ export function isOn(element) {
 /** The shown value of a custom dropdown: react-select, a listbox button, chips, or plain text in the input. */
 function chosen(field) {
   const { element } = field;
-  if (element.nodeName === 'BUTTON') {
-    const text = oneLine(element.textContent);
-    return real([text])[0] ?? '';
-  }
+  const text = () => real([oneLine(element.textContent)])[0] ?? '';
+  if (['BUTTON', 'A'].includes(element.nodeName)) return text();
   const shown = chips(field);
-  return shown.length ? shown.join(', ') : oneLine(element.value);
+  return shown.length ? shown.join(', ') : element.nodeName === 'INPUT' ? oneLine(element.value) : text();
 }
 
 /** The entries a dropdown for one or several answers shows as chosen. */

@@ -153,8 +153,9 @@ async function open(field) {
   const before = new Set(all(OPTION).filter(visible));
   const list = () => { const now = shown(field, before); return now.length ? now : null; };
   press(openTarget(field));
-  if (field.searchable) return { before, options: list() ?? [] };   // known to answer only to typing, so don't wait
+  if (field.searchable && field.element.nodeName === 'INPUT') return { before, options: list() ?? [] };   // known to answer only to typing, so don't wait
   let options = await until(list, 700);
+  if (!options && field.element.nodeName !== 'INPUT' && searchBox(field)) options = await until(list, 1500);   // the server is still busy with it
   if (!options && openTarget(field) !== field.element && field.element.nodeName === 'INPUT') {   // some lists open only for a click on the input itself
     press(field.element);
     options = await until(list, 500);
@@ -166,13 +167,29 @@ async function open(field) {
   return { before, options: options ?? [] };
 }
 
+/** Where to type to search the list: the control itself, or the box that some lists show and focus when they open. */
+function searchBox({ element, wrapper }) {
+  if (element.nodeName === 'INPUT') return element;
+  const active = document.activeElement;
+  return active !== element && active?.matches('input:not([type]), input[type="text"], input[type="search"]') && (inside(active, wrapper) || active.getAttribute('role') === 'combobox' || active.hasAttribute('aria-controls')) ? active : null;
+}
+
+/** Type into a search box. Some lists look at it only when a key goes up. */
+function lookFor(box, text) {
+  type(box, text);
+  if (workdayPrompt(box)) return key(box, 'Enter');
+  fire(box, 'keyup', KeyboardEvent, { key: text.slice(-1) });
+}
+
 /** Is the list open? Where the page does not say, assume it is. */
 const expanded = ({ element }) => element.getAttribute('aria-expanded') !== 'false';
 
 async function close(field) {
-  if (expanded(field)) key(field.element, 'Escape');   // on Oracle, Escape in a closed list takes the choice back
-  field.element.blur();
+  const { element } = field, box = searchBox(field) ?? element;
+  if (expanded(field)) key(box, 'Escape');   // on Oracle, Escape in a closed list takes the choice back
+  box.blur();
   await sleep(40);
+  if (box !== element && element.getAttribute('aria-expanded') === 'true') { press(element); await sleep(40); }
 }
 
 const texts = options => options.map(option => oneLine(option.getAttribute('data-automation-label') ?? textOf(option)) || oneLine(option.getAttribute('aria-label')));
@@ -184,8 +201,11 @@ const texts = options => options.map(option => oneLine(option.getAttribute('data
 export async function readOptions(field) {
   const { options } = await open(field);
   const found = texts(options).filter(Boolean);   // Oracle may offer a blank one for what is typed in
+  // A list with a search box of its own (iCIMS) loads 25 at a time
+  const most = field.element.nodeName === 'INPUT' ? 60 : searchBox(field) ? 25 : Infinity;
+  const typing = field.element.nodeName === 'INPUT' || searchBox(field);
   await close(field);
-  return { options: found, searchable: field.element.nodeName === 'INPUT' && (found.length === 0 || found.length >= 60) };
+  return { options: found, searchable: (found.length === 0 && !!typing) || found.length >= most };
 }
 
 /** Does it say "No results were found." in the place of the options? */
@@ -193,8 +213,9 @@ const nothing = ({ element }) => referenced(element, 'aria-controls').some(list 
 
 /** Wait for the list to answer to what was typed: it changes, then stays the same for a moment. */
 async function results(field, before, old) {
-  const read = () => texts(shown(field, before)).join('\n'), start = Date.now();
-  await until(() => read() !== old || (Date.now() - start > 800 && nothing(field)), 2500);
+  const read = () => texts(shown(field, before)).join('\n'), start = Date.now(), apart = field.element.nodeName !== 'INPUT';
+  // A list with a search box of its own is empty for a moment while it asks the server
+  await until(() => (read() !== old && (read() || !apart)) || (Date.now() - start > 800 && nothing(field)), 2500);
   for (let last = null, now = read(); last !== now; now = read()) { last = now; await sleep(180); }
   return shown(field, before);
 }
@@ -224,20 +245,24 @@ async function typeFreely(field, text) {
 async function fillCombobox(field, { choose, search = [], free = null }) {
   const { element } = field;
   let { before, options } = await open(field);
-  const first = texts(options).slice(0, 5).join(', ');
+  const first = texts(options).slice(0, 5).join(', '), box = searchBox(field);
   let choice = options.length ? choose(texts(options)) : null;
-  if (!choice && element.nodeName === 'INPUT') {
+  if (!choice && box) {
     for (const text of search) {
       const old = texts(shown(field, before)).join('\n');
-      type(element, text);
-      key(element, 'Enter');
+      lookFor(box, text);
       options = await results(field, before, old);
       choice = options.length ? choose(texts(options)) : null;
+      // What came may have been the start of the list, asked for before the typing
+      if (!choice && box !== element && texts(options).join('\n') !== old) {
+        options = await results(field, before, texts(options).join('\n'));
+        choice = options.length ? choose(texts(options)) : null;
+      }
       // A list that was still loading has missed the typing. Take back a letter and type it again, as a person would
       if (!choice && !workdayPrompt(element) && !nothing(field) && texts(options).join('\n') === old) {
-        type(element, text.slice(0, -1));
+        type(box, text.slice(0, -1));
         await sleep(120);
-        type(element, text);
+        lookFor(box, text);
         options = await results(field, before, old);
         choice = options.length ? choose(texts(options)) : null;
       }
@@ -247,7 +272,7 @@ async function fillCombobox(field, { choose, search = [], free = null }) {
   if (!choice && free && element.nodeName === 'INPUT' && await typeFreely(field, free)) return;
   if (!choice) {
     const seen = first || texts(options).slice(0, 5).join(', ');
-    if (element.nodeName === 'INPUT') type(element, '');
+    if (box) type(box, '');
     await close(field);
     throw new FillError(seen ? `None of the options fits (${seen}…).` : 'The list stayed empty.');
   }
