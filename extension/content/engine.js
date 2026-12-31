@@ -22,6 +22,7 @@ const today = () => { const now = new Date(); return `${now.getFullYear()}-${Str
 
 /** Boxes where a list only makes suggestions, so what is typed counts as well. */
 const FREE = /^(address\.line1|education(\[\])?\.school|experience\[\]\.(company|title))$/;
+const PLACE = /\.(city|state|country|location)$/;
 const NO_THEN_NA = /\bif (no|not|none)\b.{0,40}\bn\/?a\b/;   // "If yes, please give your employee ID. If no, enter N/A"
 const POSTING = 400;   // characters. Less than that is not a posting a letter could be about
 const clip = text => (text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text);
@@ -613,7 +614,7 @@ export class Engine {
       this.note(field, 'filled', { source, note, value: result.file?.name ?? (current(field) || shown), ...more });
     } catch (error) {
       if (error.name !== 'Error' || error instanceof Refused || error instanceof Stopped) throw error;
-      const own = field.kind === 'combobox' && decline(field.options ?? []);
+      const own = (field.kind === 'combobox' && decline(field.options ?? [])) || (field.section && PLACE.test(classify(field) ?? ''));   // a job without its town is still worth saving
       this.note(field, field.required || !own ? 'failed' : 'skipped', { source, note: error.message, value: current(field), wanted: result.file || field.kind === 'password' ? undefined : shown, ...more });
     }
   }

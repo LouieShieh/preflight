@@ -4,7 +4,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
 import { ROOT } from './chrome.js';
-import { install } from './setup.js';
+import { PROFILE, install } from './setup.js';
 
 const HOST = 'acme.fa.us2.oraclecloud.com', FORM = '/hcmUI/CandidateExperience/en/sites/CX_1/job/7/apply/section/1';
 const POSTING = `<p>${'Our interns build the tools that our packers use every day, and see them in use the same week. '.repeat(6)}</p>`;
@@ -13,12 +13,13 @@ const routes = {
   '/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails': () => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: [{ Title: 'Tooling Intern', PrimaryLocation: 'Austin, TX, United States', ExternalPostedStartDate: '2026-12-18T08:00:00+00:00', ExternalDescriptionStr: POSTING }] }) }),
 };
 const shown = `Object.fromEntries([...document.querySelectorAll('#contact input')].map(input => [input.id.replace(/-\\d+$/, ''), input.value]))`;
+const places = ['Baltimore, MD', 'Hangzhou, Zhejiang, China'], experience = PROFILE.experience.map((job, at) => ({ ...job, location: places[at] }));
 const jobs = 'saved.map(({ title, company, start, end, box, text, major }) => [title, company, start, end, box, text ?? major])';
 const ALL = [['Programmer', 'Analytical Engines', 'October 2026', '', true, 'Wrote the first program.'], ['Intern', 'Punch Cards Inc.', 'June 2025', 'August 2025', false, 'Sorted cards.'], ['BS', 'State University', 'August 2026', 'December 2028', false, 'Mathematics']];
 
 describe('Oracle', () => {
   let world;
-  before(async () => { world = await install({ routes, settings: { accept_terms: true } }); });
+  before(async () => { world = await install({ routes, settings: { accept_terms: true }, profile: { experience } }); });
   after(() => world?.close());
 
   test('from the e-mail address to the signature', { timeout: 90_000 }, async () => {
@@ -37,6 +38,7 @@ describe('Oracle', () => {
     assert.equal(run.message, 'Please sign with your name in "Full Name".');
     assert.deepEqual(await page.evaluate(shown), { firstName: 'Ada', lastName: 'Lovelace', Countrycode: '+1', phone: '240-555-0100', Country: 'United States', AddressLine1: '1 ANALYTICAL WAY', addressLine2: '', City: 'College Park', State: 'MD', PostalCode: '20742', longPostalCode: '' });
     assert.deepEqual(await page.evaluate(jobs), ALL);
+    assert.deepEqual(await page.evaluate("saved.slice(0, 2).map(job => [job.country, job.state, job.business, job.family])"), [['United States', 'MD', '', ''], ['China', 'Zhejiang', '', '']]);
     assert.equal(run.job.location, 'Austin, TX, United States', 'read from the posting, which the form does not show');
     assert.equal(run.job.released, '2026-12-18');
 

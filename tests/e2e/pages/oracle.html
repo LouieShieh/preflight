@@ -55,6 +55,17 @@ function entry(kind, old) {
   fields.start = date('Start Date', old?.start, !!old);
   fields.end = date('End Date', old?.end, !!old);
   fields.box = make(`<label><input type="checkbox"> ${job ? 'Current Job' : 'Graduated'}</label>`);
+  if (job) {
+    // The list of states comes once the country is chosen, and answers only to typing
+    const states = { 'United States': ['CA', 'MA', 'MD', 'ME'], China: ['Fujian', 'Zhejiang'] }, holder = document.createElement('div');
+    const where = select('Employer Country', ['Canada', 'China', 'Taiwan, China', 'United States', 'United States Minor Outlying Islands'], { value: old?.country, chosen: text => later(() => {
+      const state = select('Employer State or Province', [], { source: typed => (typed ? (states[text] ?? []).filter(name => name.toLowerCase().includes(typed.toLowerCase())) : []) });
+      holder.replaceChildren(...(states[text] ? [state] : []));
+      holder.value = () => (states[text] ? state.value() : '');
+    }, 150) });
+    holder.value = () => old?.state ?? '';
+    Object.assign(fields, { country: where, state: holder, business: text('business', 'Type of Business'), family: select('Job Family', ['Engineering', 'Sales']) });
+  }
   if (job) fields.text = make('<div><label for="duties">Responsibilities</label><textarea id="duties"></textarea></div>');
   form.firstElementChild.append(...Object.values(fields));
   if (job && old) for (const key of ['company', 'title', 'text']) fields[key].querySelector('input, textarea').value = old[key] ?? '';
