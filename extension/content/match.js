@@ -155,26 +155,33 @@ export const RULES = [
 ];
 
 // Inside a repeated block ("Work Experience 2") the labels are short and mean something else than on the main form.
+const PLACES = [['city', /^(city|town)( ?(\/|or) ?town)?$/], ['state', /^(state|province|region)( ?(\/|or) ?\w+)*$/], ['country', /^country( ?(\/|or) ?\w+)*$/]];
 const SECTIONS = {
   experience: [
-    ['company', /company|employer|organi[sz]ation/], ['title', /title|position|role(?! desc)/], ['city', /^city$/], ['state', /^(state|province|region)( ?(\/|or) ?\w+)*$/], ['country', /^country( ?\/ ?region)?$/], ['location', /location|city/],
+    ['company', /company|employer|organi[sz]ation/], ['title', /title|position|role(?! desc)/], ...PLACES, ['location', /location|city/],
     ['current', /current(ly)? (work|employ|position|role|job)|i (currently|presently|still)|present$/], ['start', /start|from|begin/],
     ['end', /\bend|\bto\b|until|finish/], ['description', /description|responsibilit|duties|summary|details/],
   ],
   education: [
     ['school', /school|university|college|institution/], ['degree', /degree|qualification/], ['minor', /minor/],
-    ['major', /field|major|discipline|subject|area of study|branch of study|course/], ['city', /^city$/], ['state', /^(state|province|region)( ?(\/|or) ?\w+)*$/], ['country', /^country( ?\/ ?region)?$/], ['gpa', /gpa|grade|result/],
+    ['major', /field|major|discipline|subject|area of study|branch of study|course/], ...PLACES, ['location', /location|city/], ['gpa', /gpa|grade|result/],
     ['current', /current(ly)? (attend|enroll|stud)|i (currently|presently|still)/], ['start', /start|from|begin|first year/],
     ['end', /\bend|\bto\b|graduat|complet|last year|until/],
   ],
 };
+/** "Employer Country" asks where the employer is, not who it is. */
+const WHERE = /^(the )?(employer|company|organi[sz]ation|work ?place|job|school|university|college|institution)('?s)?[ /:-]+(?=(city|town|state|province|region|country|location)\b)/;
+/** What else forms want to know about an employer or a school. The name is no answer to any of it. */
+const ABOUT = /\b(address|street|zip|postal|post ?code|county|(tele)?phone|fax|e-?mail|web ?site|url|industry|sector|size|type|status|supervisor|manager|references?|reason|leaving|contact(ed)?|permission)\b|^(is|are|was|were|did|do|does|may|can|has|have)\b/;
+const NAMED = /^(the |current |previous )?(employer|company|organi[sz]ation|school|university|college|institution)('?s)? name\b|^name\b(?!.*\b(supervisor|manager|contact|reference))/;
 
 /** The rule key for a field, or null for an open question. field: {label, kind, section?} */
 export function classify(field) {
   const label = plain(field.label).replace(/\s*:$/, '');
   if (!label) return null;
   if (field.section) {
-    const found = SECTIONS[field.section.kind]?.find(([, pattern]) => pattern.test(label));
+    const asked = label.replace(WHERE, ''), about = ABOUT.test(asked) && !NAMED.test(asked);
+    const found = SECTIONS[field.section.kind]?.find(([part, pattern]) => pattern.test(asked) && !(about && /^(company|title|school)$/.test(part)));
     if (found && /^(school|degree|major)$/.test(found[0]) && /\b(2|second(ary)?|other|additional)$|^(second(ary)?|other|additional)\b/.test(label)) return null;   // "Major 2"
     if (found) return `${field.section.kind}[].${found[0]}`;
   }

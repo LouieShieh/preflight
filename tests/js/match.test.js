@@ -94,6 +94,18 @@ test('labels inside a repeated block', () => {
   assert.equal(at('experience', 'Favorite color'), null);
 });
 
+test('where an employer is and how to reach it is not its name', () => {
+  const at = (label, kind = 'experience') => classify({ label, kind: 'text', section: { kind, index: 0 } })?.split('.')[1] ?? null;
+  const parts = { company: ['Employer', 'Employer Name', 'Company*', 'Company / Organization', 'Name of Employer', 'Employer Name and Address', 'What company did you work for?', 'Current Employer'],
+    country: ['Employer Country', 'Company Country/Region', 'Country', 'Country or Region'], state: ['Employer State or Province', "Employer's State", 'State/Province'],
+    city: ['Employer City', 'Company City/Town', 'City'], location: ['Company Location', 'Job Location', 'Employer City, State'], title: ['Job Title', 'Position', 'Role'], current: ['Is this your current employer?'] };
+  for (const [part, labels] of Object.entries(parts)) for (const label of labels) assert.equal(at(label), part, label);
+  for (const label of ['Employer Address', 'Employer Phone Number', 'Employer Zip Code', 'Company Website', 'Type of Organization', 'Company Industry', 'May we contact this employer?', 'Employer Contact Name', 'Supervisor Title', 'Reason for leaving this position', 'Position Type']) assert.equal(at(label), null, label);
+  const school = { school: ['School', 'School Name', 'College/University', 'Name of Institution'], country: ['School Country'], state: ['School State or Province'], city: ['University City'], location: ['School Location'] };
+  for (const [part, labels] of Object.entries(school)) for (const label of labels) assert.equal(at(label, 'education'), part, label);
+  for (const label of ['School Address', 'School Type']) assert.equal(at(label, 'education'), null, label);
+});
+
 test('documents', () => {
   assert.equal(classify({ label: 'Resume/CV', kind: 'file' }), 'docs.resume');
   assert.equal(classify({ label: 'Cover Letter', kind: 'file' }), 'docs.cover_letter');
