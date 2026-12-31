@@ -62,7 +62,7 @@ function entry(kind, old) {
       const state = select('Employer State or Province', [], { source: typed => (typed ? (states[text] ?? []).filter(name => name.toLowerCase().includes(typed.toLowerCase())) : []) });
       holder.replaceChildren(...(states[text] ? [state] : []));
       holder.value = () => (states[text] ? state.value() : '');
-    }, 150) });
+    }, 700) });   // Oracle's list takes that long
     holder.value = () => old?.state ?? '';
     Object.assign(fields, { country: where, state: holder, business: text('business', 'Type of Business'), family: select('Job Family', ['Engineering', 'Sales']) });
   }

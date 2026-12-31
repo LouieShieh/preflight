@@ -55,6 +55,7 @@ export class Engine {
     this.tries = saved.tries ?? {};   // sign-ins and sign-ups of this run
     this.touched = touched;
     this.mine = new Set();     // the ids of fields the user changed: some pages draw their fields anew all the time
+    this.stateless = new Set(); // countries a form has no states for
     this.entered = new Set();  // jobs and schools that are done, on pages that take them one by one
     this.waiting = false;      // for the user to answer something on this page
     this.lists = new Map();
@@ -372,6 +373,16 @@ export class Engine {
     return (names ? 2 : 0) + (titles ? 1 : 0) + ((names || titles) && entry.start && card.text.includes(formatDate(entry.start, '')) ? 0.5 : 0);
   }
 
+  /** Some forms ask for the state only after the country's list has come from the server. True if that question is there now. */
+  async stateComes(kind) {
+    const about = key => scan().find(field => field.section?.form && classify(field)?.endsWith(key));
+    const country = about('.country'), id = country && `${kind} ${current(country)}`;
+    if (!country || this.items.get(this.id(country))?.status !== 'filled' || about('.state') || this.stateless.has(id)) return false;
+    if (await until(() => about('.state'), 3000, 150)) return true;
+    this.stateless.add(id);   // so the next entry in the same country need not wait
+    return false;
+  }
+
   /** Open the form for one job or school, fill it in and save it. False if it is left open for the user. */
   async fillEntry(kind, at, entry, card, early) {
     const name = entry.company ?? entry.school;
@@ -390,10 +401,10 @@ export class Engine {
     }
     await settled();
     const handled = new Set();
-    for (let pass = 0; pass < 4; pass++) {
+    for (let pass = 0; pass < 6; pass++) {
       this.go();
       const todo = scan().filter(field => field.section?.form && !handled.has(this.id(field)));
-      if (!todo.length) break;
+      if (!todo.length) { if (await this.stateComes(kind)) continue; break; }
       this.order = { ...this.order, [kind]: this.profile[kind].map((item, index) => index) };
       for (const field of early ? todo.filter(field => current(field) && !/\.(company|school)$/.test(classify(field) ?? '')) : []) { handled.add(this.id(field)); this.note(field, 'kept', { value: current(field) }); }
       await this.fillFields(todo.filter(field => !handled.has(this.id(field))), handled);
