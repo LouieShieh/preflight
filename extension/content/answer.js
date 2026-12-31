@@ -155,14 +155,17 @@ function workplace(field, { profile, job }) {
   return none(`None of the choices is a place the posting names (${places.join('; ')}).`);
 }
 
-/** "College Park, MD" -> {city: 'College Park', state: 'Maryland', country: 'United States'}. A place without a comma is only a city. */
+/** "College Park, MD" -> {city: 'College Park', state: 'Maryland', country: 'United States'}, and "Lyon, Rhône, France" the same way. A place without a comma is only a city. */
 export function placeOf(location) {
   const [city, ...rest] = String(location ?? '').split(',').map(part => part.trim()).filter(Boolean);
   if (!city || /^(remote|hybrid|virtual|online)\b/i.test(city)) return {};
   const code = rest.map(part => Object.keys(pickers.STATES).find(key => key === part.toUpperCase() || plain(pickers.STATES[key]) === plain(part))).find(Boolean);
   const [country] = code ? ['United States'] : countriesIn(rest.at(-1) ?? city);
-  return { city, state: code && pickers.STATES[code], country };
+  return { city, state: code ? pickers.STATES[code] : country && rest.length > 1 ? rest[0] : undefined, country };
 }
+
+/** A list that has to be searched may know a state only as "MD". */
+const inState = state => { const code = Object.keys(pickers.STATES).find(key => pickers.STATES[key] === state); return { value: state, ...(code && { search: [state, code] }) }; };
 
 /** Works on one entry of the education or experience list. */
 function entry(key, item, field, today = '') {
@@ -179,7 +182,7 @@ function entry(key, item, field, today = '') {
     }
     case 'city': case 'state': case 'country': {
       const place = placeOf(item?.location)[key];
-      const found = place && (options ? choose((key === 'country' ? pickers.pickCountry : key === 'state' ? pickers.pickState : pickers.pick)(options, place)) : text(place));
+      const found = place && (options ? choose((key === 'country' ? pickers.pickCountry : key === 'state' ? pickers.pickState : pickers.pick)(options, place)) : key === 'state' ? inState(place) : text(place));
       return found || (field.required ? { ask: 'Your profile does not say this.' } : { skip: 'Not in your profile' });
     }
     case 'degree': return options ? choose(pickers.pickDegree(options, value)) : text(value);
@@ -318,7 +321,7 @@ function byKey(key, field, context) {
     case 'address.full': return text([[get('address.line1'), get('address.line2')].filter(Boolean).join(', '), get('address.city'), `${get('address.state') ?? ''} ${get('address.postal') ?? ''}`.trim()].filter(Boolean).join(', '));
     case 'address.city_state': if (options?.length) return choose(pickers.pickPlace(options, profile.address ?? {}));
       return known(get('address.city')) ? { value: [get('address.city'), get('address.state'), field.kind === 'combobox' ? get('address.country') : ''].filter(Boolean).join(', '), search: get('address.city') } : null;
-    case 'address.state': return options ? choose(pickers.pickState(options, get(key))) : text(get(key));
+    case 'address.state': return options ? choose(pickers.pickState(options, get(key))) : known(get(key)) ? inState(get(key)) : null;
     case 'address.country': return options ? choose(pickers.pickCountry(options, get(key))) : text(get(key));
     case 'address.type': return choose(pickers.pick(options, 'Home', 'Current', 'Primary', 'Permanent', 'Residential', 'Mailing', 'Present'));
     case 'address.since': return field.required ? { ask: 'Your profile does not say since when you live there.' } : { skip: 'Not in your profile' };

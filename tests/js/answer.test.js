@@ -229,12 +229,16 @@ test('a school that is still going on is not graduated from', () => {
 test('where a school or job is does not come from your home address', () => {
   assert.deepEqual(placeOf('Baltimore, MD'), { city: 'Baltimore', state: 'Maryland', country: 'United States' });
   assert.deepEqual(placeOf('Toronto, Canada'), { city: 'Toronto', state: undefined, country: 'Canada' });
+  assert.deepEqual(placeOf('Hangzhou, Zhejiang, China'), { city: 'Hangzhou', state: 'Zhejiang', country: 'China' });
   assert.deepEqual([placeOf('Remote'), placeOf(''), placeOf(undefined)], [{}, {}, {}]);
   const job = { ...profile, experience: [{ company: 'Analytical Engines', location: 'Baltimore, MD' }] }, block = { kind: 'experience', index: 0 };
   const there = (label, options, required = true) => answer({ label, kind: options ? 'select' : 'text', options, required, section: block }, { profile: job, job: {}, today: '2026-12-23' });
   assert.deepEqual(there('City'), { value: 'Baltimore' });
   assert.deepEqual(there('State/Province', ['Maine', 'Maryland']), { choice: 'Maryland' });
   assert.deepEqual(there('Country', ['Canada', 'United States']), { choice: 'United States' });
+  assert.deepEqual(there('Employer Country', ['Canada', 'United States']), { choice: 'United States' });
+  assert.deepEqual(there('Employer State or Province'), { value: 'Maryland', search: ['Maryland', 'MD'] });
+  assert.deepEqual(there('Employer State or Province', ['MA', 'MD']), { choice: 'MD' });
   assert.ok(ask('City', undefined, { section: block }).ask, 'the profile does not say where it was');
   assert.ok(ask('City', undefined, { section: block, required: false }).skip);
 });
