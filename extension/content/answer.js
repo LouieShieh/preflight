@@ -183,7 +183,8 @@ function entry(key, item, field, today = '') {
     case 'city': case 'state': case 'country': {
       const place = placeOf(item?.location)[key];
       const found = place && (options ? choose((key === 'country' ? pickers.pickCountry : key === 'state' ? pickers.pickState : pickers.pick)(options, place)) : key === 'state' ? inState(place) : text(place));
-      return found || (field.required ? { ask: 'Your profile does not say this.' } : { skip: 'Not in your profile' });
+      const why = place ? `"${place}" is not in the list.` : field.required ? 'Your profile does not say this.' : 'Not in your profile';
+      return found || (field.required ? { ask: why } : { skip: why });
     }
     case 'degree': return options ? choose(pickers.pickDegree(options, value)) : text(value);
     case 'gpa': return known(value) ? (options ? choose(pickers.pickGpa(options, value)) : text(value)) : field.required ? { ask: 'Your profile has no GPA yet.' } : { skip: 'No GPA in your profile' };

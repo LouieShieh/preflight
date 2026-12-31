@@ -15,6 +15,12 @@ const ask = (label, options, extra = {}, job = {}) => answer(
   { label, kind: options ? 'select' : 'text', options, required: true, ...extra },
   { profile, job: { company: 'Acme', location: 'New York, NY', ...job }, today: '2026-12-23' });
 
+test('a place that a list does not have is said to be missing there, not in the profile', () => {
+  const job = { ...profile, experience: [{ company: 'Punch Cards Inc.', location: 'Hangzhou, Zhejiang, China' }] };
+  const state = required => answer({ label: 'Employer State or Province', kind: 'select', options: ['Shanghai', 'Shenzhen'], required, section: { kind: 'experience', index: 0 } }, { profile: job, job: {}, today: '2026-12-23', index: 0 });
+  assert.deepEqual([state(false), state(true)], [{ skip: '"Zhejiang" is not in the list.' }, { ask: '"Zhejiang" is not in the list.' }]);
+});
+
 test('simple fields', () => {
   assert.deepEqual(ask('First Name'), { value: 'Ada' });
   assert.deepEqual(ask('Full name'), { value: 'Ada Lovelace' });
