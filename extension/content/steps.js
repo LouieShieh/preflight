@@ -135,6 +135,9 @@ export function pageKind(fields) {
   }
   if (!fields.length && emailSignIn()) return 'choice';
   if (fields.length <= 1 && BLOCKED.test(text) && text.length < 3000) return 'blocked';
+  // The last step lists all questions and answers again, so it may contain any of the phrases below ("documents that verify your identity")
+  const last = !fields.length && progress() && nextButton();
+  if (last?.final && last.sure && isFinal(last.button)) return 'review';
   if (fields.length <= 6 && VERIFY.test(text) && (fields.length || !applyButton()) && fields.every(field => /code|digit|pin|otp|^$/i.test(field.label))) return 'verify';
   if (VERIFY.test(text) && fields.some(isCode) && fields.filter(field => !isCode(field)).length < 3) return 'verify';
   const apply = applyButton();

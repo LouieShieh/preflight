@@ -62,7 +62,8 @@ const PAGES = {
     + ask('p4', 'If the location is not listed above, please enter the preferred location', `<textarea id="p4">${data.p4 ?? ''}</textarea>`, false),
   5: () => list('gender', 'Please select your Gender:', ['Select One', 'Female', 'Male', 'I do not wish to answer']) + table('race', 'Please select your Race/Ethnicity:', RACES.map((race, i) => `${i + 1}. ${race} (United States of America)`)) + list('veteran', 'Veteran Status', ['Select One', 'I am a veteran', 'I am not a veteran', 'I do not wish to self-identify']) + tick('terms', 'Yes, I have read and consent to the terms and conditions'),
   6: () => `<p>Voluntary Self-Identification of Disability</p>` + list('lang', 'Language', ['English', 'Spanish']) + text('name', 'Name') + month('signed', 'Date', ['Month', 'Day', 'Year']) + table('dis', 'Please check one of the boxes below:', ['Yes, I have a disability, or have had one in the past', 'No, I do not have a disability and have not had one in the past', 'I do not want to answer'], true),
-  7: () => `<h2>Review</h2><pre>${JSON.stringify(data, null, 1).replace(/</g, '&lt;')}</pre>`,
+  // The last page repeats every question, and some of them sound like a page of their own
+  7: () => `<h2>Review</h2><p>If hired, can you bring documents that verify your identity?</p><p>Yes</p><p>Thank you for your interest in Acme.</p><pre>${JSON.stringify(data, null, 1).replace(/</g, '&lt;')}</pre>`,
 };
 const NEED = { 2: ['source', 'before', 'country', 'first', 'last', 'line1', 'city', 'state', 'zip', 'phoneType', 'phoneCode', 'phone'], 3: [], 4: ['q0', 'q1', 'q5', 'q2', 'q7', 'q3', 'q4'], 5: ['terms'], 6: ['name', 'signed-m', 'signed-d', 'signed-y'], 7: [] };
 
