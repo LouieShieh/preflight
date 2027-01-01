@@ -95,6 +95,12 @@ test('degree, class year, state, country', () => {
   assert.equal(o.pick(['U-SQL', 'SQLCLR', 'SQL MP', 'Structured Query Language (SQL)', 'SQLite'], 'SQL'), 'Structured Query Language (SQL)');
   assert.equal(o.pickDegree(['Bachelors or Equivalent Experience', 'High School Diploma', "Diploma to a Bachelor's Degree", "Bachelor to Master's Degree", 'GED', 'Bachelors', 'Masters'], degree), 'Bachelors');
   assert.equal(o.pickCompleted(['High School Diploma or GED', 'Some College, No Degree', "Bachelor's Degree"], degree), 'Some College, No Degree');
+  for (const [wanted, ...others] of [
+    ['BS', 'BA', 'High School Diploma', 'MS', 'PhD'], ['Bachelor', 'Masters', 'Associates'], ['B.Sc.', 'B.Tech', 'B.E.', 'B.A.'], ['Baccalaureate', 'Master'], ['4 Year Degree', '2 Year Degree', 'Graduate Degree'],
+    ['Bachelor of Science (B.S.)', 'Bachelor of Business Administration (B.B.A.)', 'Bachelor of Arts (B.A.)', 'Bachelor of Applied Science (B.A.S.)', 'Trade Program', 'Associate of Science (A.S.)'],
+    ['BS - Bachelor of Science', 'BSN - Bachelor of Science in Nursing', 'BA - Bachelor of Arts'], ['Bachelors - Science', 'Bachelors - Arts', 'Masters - Science'], ["Bachelor's (BA/BS)", "Master's (MA/MS)"],
+  ]) assert.equal(o.pickDegree([...others, wanted], degree), wanted);
+  assert.equal(o.pickDegree(['Bachelor of Engineering', 'Bachelor of Commerce'], degree), null, 'another degree is not taken');
   assert.equal(o.pickYear(['Undergrad, first-year', 'Undergrad, second-year', 'PhD, first-year'], 'Freshman'), 'Undergrad, first-year');
   assert.equal(o.pickState(['CA', 'MD', 'ME'], 'Maryland'), 'MD');
   const home = { city: 'College Park', state: 'Maryland' };

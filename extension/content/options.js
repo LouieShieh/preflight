@@ -251,7 +251,7 @@ export function pickSchool(options, school) {
 
 const LEVELS = [
   ['doctorate', /ph\.?\s?d|doctor|dphil/], ['master', /master|\bm\.?(s|a|eng|sc|ba)\b|\bmba\b/],
-  ['bachelor', /bachelor|\bb\.?(s|a|eng|sc|ba|se|tech)\b|undergrad/], ['associate', /associate|\ba\.?(s|a)\b/], ['high school', /high school|\bged\b/],
+  ['bachelor', /bachelor|baccalaureate|\bb\.?(s|a|eng|sc|ba|se|tech)\b|undergrad|\b(4|four)[- ]years?( college| university)? degree/], ['associate', /associate|\ba\.?(s|a)\b/], ['high school', /high school|\bged\b/],
 ];
 
 export const levelOf = text => LEVELS.find(([, pattern]) => pattern.test(plain(text)))?.[0] ?? null;
@@ -266,8 +266,9 @@ export function pickDegree(options, degree) {
   narrow(option => !/received|completed|obtained|earned|degree holder/.test(plain(option)));
   narrow(option => /pursuing|in progress|current/.test(plain(option)));
   const letters = /of (science|arts|engineering)/.exec(plain(degree))?.[1];
-  const short = { science: /\bb\.?\s?s\.?c?\b|of science/, arts: /\bb\.?\s?a\b|of arts/, engineering: /\bb\.?\s?e(ng)?\b|of engineering/ }[letters];
+  const short = { science: /\bb\.?\s?s\.?c?\b|of science|^bachelor\S*\W+science/, arts: /\bb\.?\s?a\b|of arts|^bachelor\S*\W+arts/, engineering: /\bb\.?\s?e(ng)?\b|of engineering|^bachelor\S*\W+engineering/ }[letters];
   if (short) narrow(option => short.test(plain(option)));
+  narrow(option => !/\bof \w+ in\b/.test(plain(option)));   // "Bachelor of Science in Nursing" is a degree of its own
   // "Bachelors" next to "Bachelors or Equivalent Experience" and "Diploma to a Bachelor's Degree"
   narrow(option => /^(bachelor|master|associate|doctorate|doctoral|phd|doctoratephd|highschool)s?(degree|diploma)?$/.test(option.toLowerCase().replace(/[^a-z]/g, '')));
   return found.length === 1 ? found[0] : pick(found, degree, "Bachelor's Degree", 'Undergraduate');
