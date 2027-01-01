@@ -54,6 +54,23 @@ describe('getting around', () => {
     assert.ok((await world.json('applications.json')).some(item => item.title === 'Intern' && item.state === 'submitted'));
   });
 
+  test('sees the confirmation that takes the place of the form', async () => {
+    const page = await world.open(world.url('jobs.lever.co', '/swap'));
+    await world.start(page);
+    assert.match((await world.rest(page)).message, /press Submit application/);
+    await page.click('button');
+    assert.equal((await world.rest(page, ['done'], 12_000)).message, 'Submitted and written to your log.');
+  });
+
+  test('does not ask for a second application when the form is gone after Submit', async () => {
+    const page = await world.open(world.url('jobs.lever.co', '/vanish'));
+    await world.start(page);
+    await world.rest(page);
+    await page.click('button');
+    const message = await world.app.waitFor(async key => { const { message } = (await chrome.storage.session.get(key))[key] ?? {}; return /form is gone/.test(message) ? message : null; }, 12_000, `run:${page.tab}`);
+    assert.match(message, /^You pressed Submit .* probably sent/);
+  });
+
   test('moves along when the user opens the form in a new tab', async () => {
     const page = await world.open(world.url('jobs.acme.com', '/popup'));
     await world.start(page);

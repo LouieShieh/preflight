@@ -150,7 +150,7 @@ export class Engine {
   continue() {
     this.nudge = true;
     this.visits.clear();
-    this.tries = { again: true, newHere: !!this.tries.asked };
+    this.tries = { again: true, newHere: !!this.tries.asked, sent: this.tries.sent };
     this.report({ tries: this.tries, leaving: true });   // the next page has to know it too
   }
 
@@ -214,13 +214,17 @@ export class Engine {
   async step(fields) {
     const kind = pageKind(fields);
     if (kind === 'done') {
-      const state = this.phase === 'submitting' ? 'submitted' : null;
+      const state = this.phase === 'submitting' || this.tries.sent ? 'submitted' : null;
       const record = state ? await this.call('application.record', { job: this.brief(), state, answers: this.log() }) : null;
       this.say('done', state ? 'Submitted and written to your log.' : 'This page says the application is complete.', { row: record?.row });
       this.stop();
       return;
     }
-    if (this.phase === 'submitting') { this.phase = 'ready'; }   // the site sent us back to the form
+    if (this.phase === 'submitting') {   // the site sent us back to the form, or it is still there for a moment
+      this.phase = 'ready';
+      this.tries = { ...this.tries, sent: true };
+      this.report({ tries: this.tries });
+    }
     if (kind === 'blocked') return this.say('needs_you', 'This site wants to check that you are human. Do that, and Preflight goes on after it.');
     if (kind === 'verify') return this.say('needs_you', 'The site sent you an email or a code. Confirm it, and Preflight goes on after that.');
     if (kind === 'security') return this.say('needs_you', 'Choose the security questions of your account and their answers yourself, and remember them. Preflight goes on after that.');
@@ -809,7 +813,11 @@ export class Engine {
     const open = this.open();
     const next = nextButton();
     if (open.length) return this.wait(open, next);
-    if (!next && !scan().length) return this.say('needs_you', 'The form is gone from this page. Reload it, and Preflight fills it in again.');
+    if (!next && !scan().length) {
+      if (!['form', 'other'].includes(pageKind([]))) { this.nudge = true; return; }   // another page has taken its place in the meantime
+      return this.say('needs_you', this.tries.sent ? 'You pressed Submit and the form is gone, so it was probably sent. Look for a confirmation here or in your email before you try again.'
+        : 'The form is gone from this page. Reload it, and Preflight fills it in again.');
+    }
     if (!next) return this.say('needs_you', 'This page is filled in, but I found no button that leads on. Press it yourself, and Preflight goes on.');
     if (next.final && ![...this.items.values()].some(item => item.status !== 'skipped')) return this.say('needs_you', `I see no questions here. If ${next.text} opens the form, press it, and Preflight fills it in.`, { opening: true });
     if (next.final) {

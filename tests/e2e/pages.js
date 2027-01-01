@@ -22,6 +22,19 @@ export const routes = {
   '/popup': () => wrap('Intern at Acme', '<h1>Intern</h1><p>Sort parcels.</p><button onclick="window.open(`/vague`)">Apply now</button>'),
   '/form': () => wrap('Apply', `<h1>Apply</h1><form action="/two">${input('name', 'Full name')}${input('email', 'Email')}<p>Step 1 of 2</p><button>Continue</button></form>`),
   '/two': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('phone', 'Phone')}<p>Step 2 of 2</p><button>Continue</button></form>`),
+  // After Submit the form changes once more, and while Preflight looks at it, the confirmation takes its place
+  '/swap': () => wrap('Apply', `<div id="all"><h1>Apply</h1><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit application</button></form></div><script>
+    document.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      document.querySelector('button').insertAdjacentHTML('beforebegin', '<p><label for="region">Region</label><select id="region"></select></p>');
+      setTimeout(() => { document.getElementById('all').innerHTML = '<p>Thank you for your&nbsp;interest in Acme.&nbsp; Your&nbsp;application has been sent.</p>'; }, 1800);
+    };</script>`),
+  '/vanish': () => wrap('Apply', `<div id="all"><h1>Apply</h1><form>${input('name', 'Full name')}${input('email', 'Email')}<button>Submit application</button></form></div><script>
+    document.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      document.querySelector('button').insertAdjacentHTML('beforebegin', '<p><label for="region">Region</label><select id="region"></select></p>');
+      setTimeout(() => { document.getElementById('all').innerHTML = '<p>All set!</p>'; }, 1800);
+    };</script>`),
   '/thanks': () => wrap('Done', '<h1>Thank you for applying!</h1>'),
   '/vague': () => wrap('Apply', `<h1>Apply</h1><form action="/thanks">${input('name', 'Full name')}${input('email', 'Email')}<button>Continue</button></form>`),
   // An account is offered, but not needed. Next sits in a footer inside the form, and the posting mentions verification.

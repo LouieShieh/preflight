@@ -113,5 +113,5 @@ if (step === 'form') {
   main.addEventListener('keyup', event => { if (!event.target.matches('.rcmpaginatedselectinput')) return; if (event.key === 'Escape') { shut(event.target); event.target.value = kept.get(event.target) ?? ''; } else setTimeout(() => open(event.target, event.target.value), 150); });
   main.addEventListener('focusout', event => { if (event.target.matches('.rcmpaginatedselectinput')) setTimeout(() => { if (!popup(event.target)) event.target.value = kept.get(event.target) ?? ''; }, 50); });
 }
-if (step === 'done') main.innerHTML = '<h2>Job Application</h2><p>Your application has been sent. Thank you!</p>';
+if (step === 'done') main.innerHTML = '<p>Thank you for your&nbsp;interest in Acme.&nbsp; Your&nbsp;application&nbsp;has been sent.</p>'   // as live, with spaces that don't break;
 </script></body></html>

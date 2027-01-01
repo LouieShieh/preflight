@@ -18,7 +18,7 @@ const CHALLENGE = 'iframe[src*="hcaptcha.com"], iframe[src*="recaptcha/"], ifram
 const BLOCKED = /verify(ing)? (that )?you('| a)re (a )?human|checking your browser|just a moment|are you a robot|not a bot|performing security verification|unusual (traffic|activity)|press (and|&) hold/i;
 const VERIFY = /verification (code|link|email)|verify (your )?(e-?mail|account|identity)|one[- ]time (code|pass(code|word))|(enter|type) the (\d-digit )?code|(check|sent (you )?an? .{0,40}(to|in)) your (e-?mail|inbox)|activate your (\w+ ){0,3}(account|profile)|confirm your e-?mail/i;
 
-export const pageText = () => (document.body?.innerText ?? '').slice(0, 40_000);
+export const pageText = () => (document.body?.innerText ?? '').slice(0, 40_000).replace(/\u00a0/g, ' ');
 
 export function clickable(root = document) {
   return all(CLICKABLE, root).filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true' && visible(button) && !closest(button, '[data-preflight]'));
