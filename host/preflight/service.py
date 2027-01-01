@@ -78,8 +78,8 @@ class Service:
         return {"version": __version__, "folder": str(self.folder), "missing": profile.missing(self.profile)}
 
     def do_code(self):
-        """Which code of the extension is on the disk. Chrome may still be running an older one."""
-        return install.extension_code(os.environ.get("PREFLIGHT_EXTENSION"))
+        """Which code is on the disk. Chrome may still be running an older one."""
+        return install.code_on_disk(os.environ.get("PREFLIGHT_EXTENSION"))
 
     def do_schema_get(self):
         return profile.SCHEMA

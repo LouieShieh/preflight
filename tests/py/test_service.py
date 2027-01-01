@@ -147,6 +147,17 @@ class CodeTest(Base):
             codes.append(self.service.handle("code", {}))
         self.assertEqual(len(set(codes)), 3)
 
+    def test_the_code_changes_with_the_helper_too(self):
+        extension, helper = self.folder / "extension", self.folder / "helper"
+        for folder in (extension, helper / "__pycache__"):
+            folder.mkdir(parents=True)
+        (helper / "writer.py").write_text("one")
+        before = install.code_on_disk(extension, helper)
+        (helper / "__pycache__" / "writer.pyc").write_text("compiled")
+        self.assertEqual(install.code_on_disk(extension, helper), before)
+        (helper / "writer.py").write_text("two")
+        self.assertNotEqual(install.code_on_disk(extension, helper), before)
+
 
 class HostTest(unittest.TestCase):
     def test_the_real_program_over_pipes(self):
