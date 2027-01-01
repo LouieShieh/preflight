@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -14,6 +14,8 @@ before(async () => {
     [JOB]: html, [`${JOB}/apply`]: html, [`${JOB}/apply/applyManually`]: html,
     '/wday/cxs/acme/External/job/Austin-TX/Software-Engineer-Intern_R1': () => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobPostingInfo: { title: 'Software Engineer Intern', location: 'Austin, TX', additionalLocations: ['Chicago', 'Amsterdam'], country: { descriptor: 'United States of America' }, jobDescription: '<p>Acme Robotics builds arms that sort parcels.</p><p>You will write Python.</p>' }, hiringOrganization: { name: '100 Acme Robotics' } }) }),
   } });
+  // What the user once picked on a site that calls it "Bachelors"
+  await writeFile(path.join(world.home, 'answers.json'), JSON.stringify([{ id: 'a1', question: 'Degree', key: 'degree', answer: 'Bachelors', company: '', saved: '2026-12-01' }]));
 });
 after(() => world?.close());
 
@@ -43,7 +45,7 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   assert.deepEqual([data.title1, data.now1, data['from1-m'], data['from1-y'], data['till1-m']], ['Programmer', true, '10', '2026', undefined]);
   assert.deepEqual([data.company2, data.now2 ?? false, data['from2-m'], data['till2-m'], data['till2-y']], ['Punch Cards Inc.', false, '6', '8', '2025']);
   assert.deepEqual([data['since1-y'], data['until1-y']], ['2026', '2028']);
-  assert.deepEqual([data.school1, data.degree1, data.field1, data.skills], [['State University'], 'Bachelors', ['Mathematics'], ['Python (Programming Language)', 'TypeScript']]);
+  assert.deepEqual([data.school1, data.degree1, data.field1, data.skills], [['State University'], 'Bachelor of Science (B.S.)', ['Mathematics'], ['Python (Programming Language)', 'TypeScript']]);
   assert.match(data.files, /Ada_Resume\.pdf/);
   assert.ok(data.fileSize > 1_500_000, 'the whole file arrived');
   assert.deepEqual([data.q1, data.q2, data.q4, data.gender], ['Yes', 'Yes', 'December 2028', 'I do not wish to answer']);

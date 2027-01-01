@@ -3,11 +3,11 @@
 import { EXISTS, acceptStatement, complaints, loginFor, signIn, signUp } from './account.js';
 import { answer, assign, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
-import { inside, oneLine, settled, sleep, textOf, until } from './dom.js';
+import { inside, oneLine, settled, sleep, textOf, until, workdayPrompt } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
 import { readJob } from './job.js';
 import { classify, forbidsAi, plainStatement } from './match.js';
-import { decline, isCallingCode, levelOf, pick, pickSimilar, real } from './options.js';
+import { decline, isCallingCode, levelOf, pick, pickDegree, pickSimilar, real } from './options.js';
 import { adders, agreement, applyButton, botCheck, cards, emailSignIn, entryButton, expandButton, nextButton, pageErrors, pageKind, pageText, progress, saveButton } from './steps.js';
 import { current, editing, entryForm, optionsOf, scan, uploaded } from './scan.js';
 import { bare, formatDate, overlap, plain } from './text.js';
@@ -22,7 +22,8 @@ const today = () => { const now = new Date(); return `${now.getFullYear()}-${Str
 
 /** Boxes where a list only makes suggestions, so what is typed counts as well. */
 const FREE = /^(address\.line1|education(\[\])?\.school|experience\[\]\.(company|title))$/;
-const PLACE = /\.(city|state|country|location)$/;
+const SPARE = /\.(major|minor|city|state|country|location)$/;
+const LISTED = /^(education|experience|address)\b.*\.(school|major|minor|company|city|state|country|location)$/;
 const NO_THEN_NA = /\bif (no|not|none)\b.{0,40}\bn\/?a\b/;   // "If yes, please give your employee ID. If no, enter N/A"
 const POSTING = 400;   // characters. Less than that is not a posting a letter could be about
 const clip = text => (text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text);
@@ -538,11 +539,16 @@ export class Engine {
       return { result: this.login.ask ? this.login : { value: this.login.password } };
     }
     // The user's own earlier answer to exactly this question beats everything
-    if (saved?.score === 1) { const result = this.fromText(field, saved.answer); if (result) return { result, source: 'saved' }; }
     if (field.kind === 'combobox') await this.loadOptions(field);
+    if (saved?.score === 1) { const result = this.fromText(field, saved.answer); if (result) return { result, source: 'saved' }; }
     let result = field.searchable ? answer({ ...field, kind: 'text', options: undefined }, context) : answer(field, context);
     if (field.searchable && result?.value) result = { ...result, choose: options => answer({ ...field, options }, context)?.choice ?? like(result.value)(options) };
     if (field.searchable && result?.skip && field.required) result = null;
+    // Workday draws only the first lines of a long list. The rest has to be searched for
+    if (field.options?.length && !result?.choice && LISTED.test(classify(field) ?? '') && workdayPrompt(field.element)) {
+      const typed = answer({ ...field, kind: 'text', options: undefined }, context);
+      if (typed?.value) result = { ...typed, ...(/major$/.test(classify(field)) && { search: [typed.value, typed.value.split(' ')[0]] }), choose: options => answer({ ...field, options }, context)?.choice ?? like(typed.value)(options) };
+    }
     if (field.kind === 'combobox' && field.element.nodeName === 'INPUT' && FREE.test(classify(field) ?? '')) {
       const typed = answer({ ...field, kind: 'text', options: undefined }, context);
       if (typed?.value) result = { ...typed, ...result, value: result?.value ?? typed.value, free: typed.value };
@@ -586,9 +592,22 @@ export class Engine {
       const wanted = String(text).split(/\n|;\s*|, (?=[A-Z])/).map(part => pick(field.options, part)).filter(Boolean);
       return wanted.length ? { choices: wanted } : null;
     }
-    if (field.kind === 'combobox' && !field.options) return { value: text };
-    const choice = pick(field.options, text) ?? pickSimilar(real(field.options), text, 0.8);
-    return choice ? { choice } : null;
+    const choice = field.options && this.fit(field, text, field.options);
+    if (choice) return { choice };
+    // Not among the lines that are drawn, or only to be found by typing
+    return field.kind === 'combobox' && (!field.options || workdayPrompt(field.element)) ? { value: text, choose: options => this.fit(field, text, options) ?? like(text)(options) } : null;
+  }
+
+  /** The option that says it. Every site has its own words for a degree: "Bachelors" is "BS" here and "Bachelor of Science (B.S.)" there. */
+  fit(field, text, options) {
+    const same = options.find(option => bare(option) === bare(text));
+    if (same) return same;
+    if (/^education\b/.test(classify(field) ?? '') && levelOf(text)) {
+      const own = answer({ ...field, options }, this.context())?.choice;
+      const found = own && levelOf(own) === levelOf(text) ? own : pickDegree(options, text);
+      if (found) return found;
+    }
+    return pick(options, text) ?? pickSimilar(real(options), text, 0.8);
   }
 
   /** Carry out a decision and write down how it went. */
@@ -625,7 +644,7 @@ export class Engine {
       this.note(field, 'filled', { source, note, value: result.file?.name ?? (current(field) || shown), ...more });
     } catch (error) {
       if (error.name !== 'Error' || error instanceof Refused || error instanceof Stopped) throw error;
-      const own = (field.kind === 'combobox' && decline(field.options ?? [])) || (field.section && PLACE.test(classify(field) ?? ''));   // a job without its town is still worth saving
+      const own = (field.kind === 'combobox' && decline(field.options ?? [])) || (field.section && SPARE.test(classify(field) ?? ''));   // a job without its town is still worth saving
       this.note(field, field.required || !own ? 'failed' : 'skipped', { source, note: error.message, value: current(field), wanted: result.file || field.kind === 'password' ? undefined : shown, ...more });
     }
   }
