@@ -144,6 +144,7 @@ function next() {
   if (step === 6 && !missing.length && Object.keys(data).filter(key => /^dis\d/.test(key) && data[key]).length !== 1) errors.push('Please check one of the boxes');
   if (step === 6 && data['signed-y'] < 2026) errors.push(`Invalid Date: ${data['signed-m']}/${data['signed-d']}/${data['signed-y']}`);
   if (step === 3) for (let n = 1; n <= blocks.exp; n++) for (const id of [`title${n}`, `company${n}`, `from${n}-m`, `from${n}-y`]) if (!data[id]) errors.push(`The field ${id} is required`);
+  if (step === 3 && store.since && !data['since1-y']) errors.push('Error: The field From is required and must have a value.');
   if (step === 3 && new Set(data.skills).size < (data.skills?.length ?? 0)) errors.push('You cannot enter duplicate skills.');
   if (!errors.length) { if (step === 3) { store.draft = { files: data.files, skills: data.skills }; save(); } step++; }
   draw(); scrollTo(0, 0);

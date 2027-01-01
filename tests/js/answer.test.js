@@ -21,6 +21,14 @@ test('a place that a list does not have is said to be missing there, not in the 
   assert.deepEqual([state(false), state(true)], [{ skip: '"Zhejiang" is not in the list.' }, { ask: '"Zhejiang" is not in the list.' }]);
 });
 
+test('when school started is left out where the form allows it, if the user wants that', () => {
+  const from = (kind, required, settings) => answer({ label: 'From', kind: 'text', format: 'YYYY', required, section: { kind, index: 0 } }, { profile: { ...profile, settings }, job: {}, today: '2026-12-23' });
+  assert.match(from('education', false, { school_start: false }).skip, /^Left out/);
+  for (const asked of [['education', true, { school_start: false }], ['education', false, {}], ['education', false, undefined], ['experience', false, { school_start: false }]]) assert.match(from(...asked).value, /2026/);
+  const to = answer({ label: 'To (Actual or Expected)', kind: 'text', required: false, section: { kind: 'education', index: 0 } }, { profile: { ...profile, settings: { school_start: false } }, job: {}, today: '2026-12-23' });
+  assert.match(to.value, /2028/);
+});
+
 test('simple fields', () => {
   assert.deepEqual(ask('First Name'), { value: 'Ada' });
   assert.deepEqual(ask('Full name'), { value: 'Ada Lovelace' });

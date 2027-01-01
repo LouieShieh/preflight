@@ -19,7 +19,7 @@ const ALL = [['Programmer', 'Analytical Engines', 'October 2026', '', true, 'Wro
 
 describe('Oracle', () => {
   let world;
-  before(async () => { world = await install({ routes, settings: { accept_terms: true }, profile: { experience } }); });
+  before(async () => { world = await install({ routes, settings: { accept_terms: true, school_start: false }, profile: { experience } }); });
   after(() => world?.close());
 
   test('from the e-mail address to the signature', { timeout: 90_000 }, async () => {
@@ -38,6 +38,7 @@ describe('Oracle', () => {
     assert.equal(run.message, 'Please sign with your name in "Full Name".');
     assert.deepEqual(await page.evaluate(shown), { firstName: 'Ada', lastName: 'Lovelace', Countrycode: '+1', phone: '240-555-0100', Country: 'United States', AddressLine1: '1 ANALYTICAL WAY', addressLine2: '', City: 'College Park', State: 'MD', PostalCode: '20742', longPostalCode: '' });
     assert.deepEqual(await page.evaluate(jobs), ALL);
+    assert.equal(await page.evaluate('window.turned'), 1, 'the school was first saved without its start');
     assert.deepEqual(await page.evaluate("saved.slice(0, 2).map(job => [job.country, job.state, job.business, job.family])"), [['United States', 'MD', '', ''], ['China', 'Zhejiang', '', '']]);
     assert.equal(run.job.location, 'Austin, TX, United States', 'read from the posting, which the form does not show');
     assert.equal(run.job.released, '2026-12-18');

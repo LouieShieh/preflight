@@ -13,7 +13,7 @@ before(async () => {
   world = await install({ routes: {
     [JOB]: html, [`${JOB}/apply`]: html, [`${JOB}/apply/applyManually`]: html,
     '/wday/cxs/acme/External/job/Austin-TX/Software-Engineer-Intern_R1': () => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobPostingInfo: { title: 'Software Engineer Intern', location: 'Austin, TX', additionalLocations: ['Chicago', 'Amsterdam'], country: { descriptor: 'United States of America' }, jobDescription: '<p>Acme Robotics builds arms that sort parcels.</p><p>You will write Python.</p>' }, hiringOrganization: { name: '100 Acme Robotics' } }) }),
-  } });
+  }, settings: { school_start: false } });
   // What the user once picked on a site that calls it "Bachelors"
   await writeFile(path.join(world.home, 'answers.json'), JSON.stringify([{ id: 'a1', question: 'Degree', key: 'degree', answer: 'Bachelors', company: '', saved: '2026-12-01' }]));
 });
@@ -44,7 +44,7 @@ test('a Workday application, from the job page to the Submit button', { timeout:
   assert.deepEqual([data.source, data.before, data.country, data.state, data.phoneType, data.phoneCode], [['Other Job Board'], 'No', 'United States of America', 'Maryland', 'Home Cellular', ['United States of America (+1)']]);
   assert.deepEqual([data.title1, data.now1, data['from1-m'], data['from1-y'], data['till1-m']], ['Programmer', true, '10', '2026', undefined]);
   assert.deepEqual([data.company2, data.now2 ?? false, data['from2-m'], data['till2-m'], data['till2-y']], ['Punch Cards Inc.', false, '6', '8', '2025']);
-  assert.deepEqual([data['since1-y'], data['until1-y']], ['2026', '2028']);
+  assert.deepEqual([data['since1-y'], data['until1-y']], [undefined, '2028'], 'when school started is left out, because it is not required');
   assert.deepEqual([data.school1, data.degree1, data.field1, data.skills], [['State University'], 'Bachelor of Science (B.S.)', ['Mathematics'], ['Python (Programming Language)', 'TypeScript']]);
   assert.match(data.files, /Ada_Resume\.pdf/);
   assert.ok(data.fileSize > 1_500_000, 'the whole file arrived');
@@ -89,7 +89,7 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   const page = await world.open(world.url('acme.wd5.myworkdayjobs.com', JOB));
   // Only the second job is left in it
   await page.waitFor(() => !!window.data && document.readyState === 'complete');
-  await page.evaluate(`(() => { const kept = JSON.parse(localStorage.wd); Object.assign(kept.draft, { company1: 'Punch Cards Inc.', title1: 'Intern', exp: 1 }); localStorage.wd = JSON.stringify(kept); window.data = null; location.reload(); })()`);
+  await page.evaluate(`(() => { const kept = JSON.parse(localStorage.wd); Object.assign(kept.draft, { company1: 'Punch Cards Inc.', title1: 'Intern', exp: 1 }); kept.since = true; localStorage.wd = JSON.stringify(kept); window.data = null; location.reload(); })()`);
   await page.waitFor(() => !!window.data && document.readyState === 'complete');
   await world.start(page);
   const run = await world.rest(page);
@@ -101,6 +101,7 @@ test('goes on with a draft from an earlier visit', { timeout: 60_000 }, async ()
   assert.deepEqual(await page.evaluate('window.data.skills'), ['Python (Programming Language)', 'TypeScript'], 'and so are the skills');
   const data = await page.evaluate('window.data');
   assert.deepEqual([data.title1, data.company1, data.now1 ?? false, data['from1-m'], data['from1-y'], data['till1-y']], ['Intern', 'Punch Cards Inc.', false, '6', '2025', '2025'], 'a job stays in its place');
+  assert.equal(data['since1-y'], '2026', 'this site turned the page down without it');
   assert.deepEqual([data.title2, data.company2, data.now2, data['from2-m'], data['from2-y'], data['till2-y']], ['Programmer', 'Analytical Engines', true, '10', '2026', undefined]);
   await world.send({ type: 'stop', tabId: page.tab });
 });

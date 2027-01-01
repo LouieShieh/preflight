@@ -196,6 +196,8 @@ const inList = (list, name) => (list ?? []).some(item => name && item.company &&
 
 const OPEN = /\b(list|which|what|when|describe|explain|specify|provide|state your|name (of|the))\b/;
 
+export const LEFT_OUT = 'Left out, because the form does not require it';
+
 /** The answer for one field. context: {profile, job, today} */
 export function answer(field, context) {
   if (['radio', 'checkboxes', 'buttons'].includes(field.kind) && field.options && (new Set(field.options).size < field.options.length || field.options.some(option => !option))) return { ask: 'I can\'t read the choices of this question.' };
@@ -217,6 +219,7 @@ function byKey(key, field, context) {
 
   if (field.section) {
     const { kind, index } = field.section, order = context.order?.[kind];
+    if (key === 'education[].start' && !field.required && get('settings.school_start') === false) return { skip: LEFT_OUT };
     return entry(key.split('.')[1], profile[kind]?.[order ? order[index] : index], field, context.today);
   }
   if (key.startsWith('consent.')) {

@@ -75,6 +75,8 @@ function entry(kind, old) {
     const read = field => field.value?.() ?? (field.querySelector('[type=checkbox]') ?? { checked: null }).checked ?? field.querySelector('input, textarea').value;
     const item = { kind, ...Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, read(field)])) };
     if (!item.title || (job && !item.company)) return;
+    // Not marked as required, but turned down all the same
+    if (!item.start) { fields.start.querySelector('.error-text') ?? fields.start.append(make('<p class="error-text" role="alert">Enter a start date.</p>')); window.turned = (window.turned ?? 0) + 1; return; }
     window.saves++;
     if (old) saved[saved.indexOf(old)] = item; else saved.push(item);
     form.remove();

@@ -1,7 +1,7 @@
 // Works through an application: read the page, answer, fill, check, go on. Stops at Submit and wherever only the user can decide.
 
 import { EXISTS, acceptStatement, complaints, loginFor, signIn, signUp } from './account.js';
-import { answer, assign, mayAskClaude } from './answer.js';
+import { LEFT_OUT, answer, assign, mayAskClaude } from './answer.js';
 import { notices } from './eligibility.js';
 import { inside, oneLine, settled, sleep, textOf, until, workdayPrompt } from './dom.js';
 import { Refused, buttonText, press, pressNext, touched, watch } from './guard.js';
@@ -56,6 +56,7 @@ export class Engine {
     this.tries = saved.tries ?? {};   // sign-ins and sign-ups of this run
     this.touched = touched;
     this.mine = new Set();     // the ids of fields the user changed: some pages draw their fields anew all the time
+    this.demanded = new Set();  // what was left out as optional, until the site asked for it after all
     this.stateless = new Set(); // countries a form has no states for
     this.entered = new Set();  // jobs and schools that are done, on pages that take them one by one
     this.waiting = false;      // for the user to answer something on this page
@@ -369,7 +370,8 @@ export class Engine {
     const names = card.name && (overlap(card.name, name) >= 0.6 || [[card.name, name], [name, card.name]].some(([a, b]) => ` ${bare(a)} `.includes(` ${bare(b)} `)));
     if (card.name && !names) return 0;
     const dates = card.text.match(/\b[A-Z][a-z]+ (19|20)\d\d\b/g);
-    if (!card.name && dates && entry.start && dates[0] !== formatDate(entry.start, '')) return 0;   // same title, another job
+    const own = [entry.start, kind === 'education' && entry.end].filter(Boolean).map(day => formatDate(day, ''));   // a school may be there without its start
+    if (!card.name && dates && entry.start && !own.includes(dates[0])) return 0;   // same title, another job
     const titles = overlap(card.title, title) >= 0.6 || (kind === 'education' && !!levelOf(title) && levelOf(card.title) === levelOf(title));
     return (names ? 2 : 0) + (titles ? 1 : 0) + ((names || titles) && entry.start && card.text.includes(formatDate(entry.start, '')) ? 0.5 : 0);
   }
@@ -382,6 +384,19 @@ export class Engine {
     if (await until(() => about('.state'), 3000, 150)) return true;
     this.stateless.add(id);   // so the next entry in the same country need not wait
     return false;
+  }
+
+  /** Questions that looked optional and were left out, but that the site now complains about. */
+  owed() {
+    const errors = pageErrors().map(plain), named = ({ label }) => errors.some(error => (/required|must have|missing/.test(error) || / /.test(bare(label))) && ` ${bare(error)} `.includes(` ${bare(label)} `));
+    return scan().filter(field => this.items.get(this.id(field))?.note === LEFT_OUT && !this.demanded.has(this.id(field)) && (field.error || named(field)));
+  }
+
+  /** Answer them after all. The month and the year of a date belong together, even if only one of them is marked. */
+  demand() {
+    const owed = this.owed();
+    for (const field of owed.length ? scan() : []) if (this.items.get(this.id(field))?.note === LEFT_OUT && owed.some(({ section }) => section?.index === field.section?.index)) this.demanded.add(this.id(field));
+    return owed.length > 0;
   }
 
   /** Open the form for one job or school, fill it in and save it. False if it is left open for the user. */
@@ -417,7 +432,14 @@ export class Engine {
     const button = saveButton();
     if (!button) return this.leave(name, 'I found no button that saves it');
     pressNext(button);
-    if (await until(() => !entryForm(), 15_000, 100)) { await settled(); return true; }
+    await until(() => !entryForm() || this.owed().length, 15_000, 100);
+    if (entryForm() && this.demand()) {
+      await this.fillFields(scan().filter(field => field.section?.form && this.demanded.has(this.id(field))), handled);
+      await settled();
+      pressNext(saveButton() ?? button);
+      await until(() => !entryForm(), 15_000, 100);
+    }
+    if (!entryForm()) { await settled(); return true; }
     const refused = scan().filter(field => field.section?.form && field.error);
     return this.leave(name, refused.length ? `the site says "${refused[0].error}"` : 'the site did not save it', refused);
   }
@@ -533,6 +555,7 @@ export class Engine {
 
   /** What to put into a field: {result, source}, 'open' for Claude, or 'letter'. */
   async decide(field, saved) {
+    if (this.demanded.has(this.id(field))) field.required = true;
     const context = this.context();
     if (field.kind === 'password') {
       this.login ??= await loginFor(this);
@@ -798,7 +821,7 @@ export class Engine {
     if (this.stepName() === step && errors.length && errors.join('\n') !== old) {
       const fields = scan();
       // Some questions only show up once the site has checked the page. Fill them in and try again
-      if (fields.some(field => !this.items.has(this.id(field)))) { this.nudge = true; return; }
+      if (fields.some(field => !this.items.has(this.id(field))) || this.demand()) { this.nudge = true; return; }
       for (const field of fields) this.check(field);
       return this.say('needs_you', `The site did not accept this page: ${oneLine(errors[0])}`, { open: this.open().map(({ item }) => item.id) });
     }
