@@ -8,7 +8,7 @@ import { entryForm } from './scan.js';
 const NEXT = /^(next|next (step|page|section)|save and next|next: .+)$/;
 // These words can also send the application, so they count only when the page shows that more steps follow
 const MAYBE_NEXT = /^(continue|save and continue|save continue|proceed|continue to .{2,40}|next (?!.*\b(jobs?|openings?|positions?|results?)\b).{2,40}|review|review (my |your )?application|save and review)$/;
-const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|sapsf|ns2cloud|taleo|oraclecloud|smartrecruiters|avature|ultipro|dayforcehcm)\.(com|net|eu|cn)$/;
+const MULTI_STEP = /(^|\.)(myworkdayjobs|myworkdaysite|icims|successfactors|sapsf|ns2cloud|taleo|oraclecloud|smartrecruiters|avature|ultipro|ukg|dayforcehcm)\.(com|net|eu|cn)$/;
 const SUCCESSFACTORS = /(^|\.)((successfactors|sapsf)\.(com|eu|cn)|ns2cloud\.com)$/;
 const CLICKABLE = 'button, a, input[type="submit"], input[type="button"], [role="button"]';
 const CREATES = /^(create( an| my)? account|sign up|register|create( your)? (login|profile))$/, SIGNS_IN = /^(sign|log) ?in$/;

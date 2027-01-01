@@ -43,7 +43,16 @@
     "https://*.dover.com/*",
     "https://*.paylocity.com/*",
     "https://*.dayforcehcm.com/*",
-    "https://*.avature.net/*"
+    "https://*.avature.net/*",
+    "https://*.ukg.net/*",
+    "https://*.clearcompany.com/*",
+    "https://*.csod.com/*",
+    "https://*.recruitingbypaycor.com/*",
+    "https://*.brassring.com/*",
+    "https://*.paycomonline.net/*",
+    "https://*.governmentjobs.com/*",
+    "https://*.dover.io/*",
+    "https://*.rippling-ats.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*"
@@ -85,7 +94,16 @@
         "https://*.dover.com/*",
         "https://*.paylocity.com/*",
         "https://*.dayforcehcm.com/*",
-        "https://*.avature.net/*"
+        "https://*.avature.net/*",
+        "https://*.ukg.net/*",
+        "https://*.clearcompany.com/*",
+        "https://*.csod.com/*",
+        "https://*.recruitingbypaycor.com/*",
+        "https://*.brassring.com/*",
+        "https://*.paycomonline.net/*",
+        "https://*.governmentjobs.com/*",
+        "https://*.dover.io/*",
+        "https://*.rippling-ats.com/*"
       ],
       "js": [
         "content/loader.js"
