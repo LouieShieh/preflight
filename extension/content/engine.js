@@ -53,6 +53,7 @@ export class Engine {
     Object.assign(this, { report, late, job: saved.job, phase: saved.phase, items: new Map((saved.items ?? []).map(item => [item.id, item])) });
     // An answer that Claude was still writing when the user pressed Stop must not end up in the form
     this.call = async (...request) => { const reply = await call(...request); this.go(); return reply; };
+    this.moved = !!saved.moved;
     this.tries = saved.tries ?? {};   // sign-ins and sign-ups of this run
     this.touched = touched;
     this.mine = new Set();     // the ids of fields the user changed: some pages draw their fields anew all the time
@@ -82,7 +83,7 @@ export class Engine {
     try {
       this.profile = await this.call('profile.get');
       this.settings = this.profile.settings;
-      if (!this.items.size && this.late) this.respectExisting();
+      if (this.moved) this.respectEdits(); else if (!this.items.size && this.late) this.respectExisting();
       let seen = null;
       while (!this.stopped) {
         await settled();
@@ -195,6 +196,14 @@ export class Engine {
     for (const field of scan()) {
       const now = ['text', 'textarea'].includes(field.kind) ? current(field) : '';
       if (/\p{L}{2}|\d{4}/u.test(now) && ours.get(field.element) !== now) this.touched.add(field.element);
+    }
+  }
+
+  /** After an update of Preflight its script is new on a page it has filled in before. What differs from its notes was changed by the user. */
+  respectEdits() {
+    for (const field of scan()) {
+      const item = this.items.get(this.id(field)), now = current(field);
+      if (item?.status === 'filled' ? plain(item.value) !== plain(now) : now) this.mine.add(this.id(field));
     }
   }
 

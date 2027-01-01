@@ -4,6 +4,7 @@
 // the password of the site it is on.
 
 import { askOnce, call } from './helper.js';
+import { busy, reload, restore } from './update.js';
 
 const FOR_PAGES = new Set(['profile.get', 'answers.find', 'answers.save', 'claude.answer', 'letter.write', 'file.read', 'application.record', 'application.before']);
 const FOR_PAGES_OWN_SITE = new Set(['account.find', 'account.known', 'account.guess', 'account.refuse', 'account.refused', 'account.create', 'account.sent', 'account.confirm', 'account.delete']);
@@ -12,7 +13,8 @@ const OWN = chrome.runtime.getURL('');
 // --- One run per tab, kept in memory-only storage so it survives page loads and worker restarts -------------------------------------------
 
 const name = tabId => `run:${tabId}`;
-const read = async tabId => (await chrome.storage.session.get(name(tabId)))[name(tabId)] ?? null;
+const restored = restore().then(runs => { for (const { tabId, phase, active } of runs) { badge(tabId, phase); if (active) inject(tabId); } }).catch(() => {});
+const read = async tabId => { await restored; return (await chrome.storage.session.get(name(tabId)))[name(tabId)] ?? null; };
 let queue = Promise.resolve();
 
 /** Changes run one after the other, so two quick reports can't overwrite each other. */
@@ -35,6 +37,9 @@ function badge(tabId, phase) {
   const [text, color] = BADGES[phase] ?? [phase ? '…' : '', '#64748b'];
   Promise.all([chrome.action.setBadgeText({ tabId, text }), chrome.action.setBadgeBackgroundColor({ tabId, color })]).catch(() => { /* the tab is gone */ });
 }
+
+/** Put our script into a page that was open before it could get it by itself. */
+const inject = tabId => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content/loader.js'] }).catch(() => {});
 
 const frames = new Map();   // tabId -> frame ids that have our content script. Rebuilt by the pages after a restart.
 const ask = (tabId, frameId, command, params) => chrome.tabs.sendMessage(tabId, { command, params }, { frameId }).then(reply => {
@@ -59,9 +64,9 @@ async function resume(tabId) {
   const url = `${best.url} ${best.step ?? ''}`, now = Date.now();   // on Taleo every step has the same address
   const loads = [...(run.loads ?? []).filter(load => load.url === url && now - load.at < 30_000), { url, at: now }];
   const stuck = loads.length > 4;
-  await change(tabId, run => run && { ...run, frameId: best.frameId, loads, ...(stuck && { active: false, phase: 'needs_you', message: 'This page keeps reloading itself, so I stopped. Fill it in yourself, or start again later.' }) });
+  await change(tabId, run => run && { ...run, frameId: best.frameId, loads, moved: undefined, ...(stuck && { active: false, phase: 'needs_you', message: 'This page keeps reloading itself, so I stopped. Fill it in yourself, or start again later.' }) });
   if (stuck) return;
-  await ask(tabId, best.frameId, 'start', { resuming: true, saved: { job: run.job, items: run.items, phase: run.phase, tries: run.tries } });
+  await ask(tabId, best.frameId, 'start', { resuming: true, saved: { job: run.job, items: run.items, phase: run.phase, tries: run.tries, moved: run.moved } });
 }
 
 const timers = new Map();
@@ -82,17 +87,12 @@ async function loadedCode() {
   return now;
 }
 
-/** Is there newer code that could be loaded now? Not during a run: a reload would end it. */
-async function outdated() {
-  const [loaded, now, kept] = await Promise.all([loadedCode(), askOnce('code'), chrome.storage.session.get()]);
-  return loaded !== now && !Object.values(kept).some(run => run?.active);
-}
-
 let looking = null;
 /** Chrome runs the old code until someone reloads the extension, so Preflight does that itself while nobody is looking at it. */
 function renew() {
   looking ??= (async () => {
-    if (await outdated() && !(await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL', 'TAB'] })).length) chrome.runtime.reload();
+    const [loaded, now] = await Promise.all([loadedCode(), askOnce('code')]);
+    if (loaded !== now && !await busy() && !(await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL', 'TAB'] })).length) await reload();
   })().catch(() => { /* no helper, nothing to compare */ }).finally(() => { looking = null; });
 }
 
@@ -125,14 +125,13 @@ async function fromPage(message, sender) {
 
 const actions = {
   call: ({ method, params }) => call(method, params),
-  outdated: () => outdated().catch(() => false),
 
   /** Begin in a tab. The panel has already asked for permission if the site is not on the built-in list. */
   async start({ tabId }) {
     const { missing } = await call('hello');
     if (missing.length) throw Object.assign(new Error('Your profile is not complete yet.'), { code: 'profile', missing });
     await change(tabId, () => ({ tabId, active: true, phase: 'working', message: 'Reading the page', items: [], started: Date.now() }));
-    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content/loader.js'] }).catch(() => {});
+    await inject(tabId);
     for (let tries = 0; tries < 15; tries++) {
       const best = await bestFrame(tabId);
       // The frame with the form may still be loading

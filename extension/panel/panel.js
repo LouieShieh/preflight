@@ -1,6 +1,7 @@
 // The side panel: what is happening in this tab, what needs the user, and what Claude wrote.
 
 import { button, call, copy, h, send } from '../ui/dom.js';
+import { busy, reload } from '../update.js';
 
 const view = document.getElementById('view');
 document.getElementById('settings').onclick = () => chrome.runtime.openOptionsPage();
@@ -80,23 +81,27 @@ function nextUp() {
 
 // --- New code on the disk ------------------------------------------------------------------------------------------------------------------
 
-/** Chrome reads this page from the disk each time it opens, but not the worker. One that can't answer is older than this page. */
+/** Chrome reads this page from the disk each time it opens, but not the worker. So the page compares the two itself. */
 async function outdated() {
-  if (Object.values(await chrome.storage.session.get()).some(run => run?.active)) return false;
-  return await send('outdated').catch(() => undefined) ?? true;
+  const { code } = await chrome.storage.session.get('code');
+  return !!code && !await busy() && await call('code').catch(() => code) !== code;
 }
 
 function update() {
   draw = () => {};   // nothing may replace this message any more
   view.replaceChildren(h('h1', 'Loading the new version'), h('p', 'This panel closes in a moment. Press the Preflight button in the toolbar to open it again.'));
-  setTimeout(() => chrome.runtime.reload(), 1800);
+  setTimeout(reload, 1800);
 }
+
+const newer = () => fresh && h('section.notice.stack', h('p', 'There is a new version of Preflight.'), h('div.row', button('button', 'Load it now', update)));
 
 function idle() {
   const here = /^https?:/.test(tab?.url ?? '') && host(tab.url);
+  // On a site that is not on its list, an extension can't even see the address before the user presses its button there
+  if (tab && !tab.url) return [h('h1', 'Press the button once'), h('p', 'Preflight does not know this site yet, and Chrome hides the page from it. Press the Preflight button in the toolbar, the green check mark at the top right. Then you can start here.'), newer(), nextUp()];
   return [
     h('h1', 'Ready when you are'), h('p.soft', 'Open a job posting or its application form. Preflight fills it in and stops before Submit.'),
-    fresh && h('section.notice.stack', h('p', 'There is a new version of Preflight.'), h('div.row', button('button', 'Load it now', update))),
+    newer(),
     problem && setup(problem), h('div.row', button(`button${jobs.length && !here ? '' : '.main'}`, here ? `Start on ${here}` : 'Start on this page', start)),
     nextUp(),
   ];
@@ -174,6 +179,7 @@ function active() {
   return [
     run.job?.title && h('header', h('h1', run.job.title), h('p.soft', [run.job.company, run.job.location].filter(Boolean).join(', '))),
     status(),
+    ['needs_you', 'ready', 'done'].includes(run.phase) && newer(),
     run.notices?.length > 0 && h('section.notice.stack', h('h2', 'The posting says'), run.notices.map(({ about, text }) => h('p.small', h('b', `${about[0].toUpperCase()}${about.slice(1)}: `), text))),
     run.before?.length > 0 && h('p.small.soft', `You have applied here before: ${run.before.map(({ title, applied }) => [title || 'a job', applied && `(${applied})`].filter(Boolean).join(' ')).join('; ')}.`),
     claude && h('p.notice', claude[0], claude[1] && [' ', h('code', claude[1])], claude[2] && `. ${claude[2]}`),
@@ -205,7 +211,7 @@ const fixed = Number(new URLSearchParams(location.search).get('tab'));   // pane
 async function refresh() {
   [tab] = fixed ? [await chrome.tabs.get(fixed)] : await chrome.tabs.query({ active: true, currentWindow: true });
   run = tab ? (await chrome.storage.session.get(`run:${tab.id}`))[`run:${tab.id}`] ?? null : null;
-  [fresh] = await Promise.all([!run && outdated(), loadJobs()]);
+  [fresh] = await Promise.all([outdated(), loadJobs()]);
   draw();
 }
 
@@ -215,4 +221,5 @@ chrome.storage.session.onChanged.addListener(changes => {
 });
 chrome.tabs.onActivated.addListener(() => { drafts.clear(); problem = null; refresh(); });
 chrome.tabs.onUpdated.addListener((id, change) => { if (id === tab?.id && (change.url || change.status === 'complete')) refresh(); });
+chrome.action.onClicked.addListener(refresh);   // from now on the address of this tab can be read
 refresh().then(() => { if (fresh) update(); });

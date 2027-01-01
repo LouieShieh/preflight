@@ -40,13 +40,18 @@ test('new code on the disk is loaded without the user, but never during a run', 
   const waiting = await world.open(world.url('jobs.lever.co', '/careful'));
   await world.start(waiting);
   await world.rest(waiting);
+  const before = await world.run(waiting.tab);
+  assert.equal(before.phase, 'needs_you');
+  await waiting.evaluate('document.getElementById("name").value = "Countess Lovelace"');   // the user's own change
+  const put = (app, run) => app.evaluate(run => chrome.storage.session.set({ 'run:99999': run }), { tabId: 99999, active: true, phase: 'writing', ...run });
+  await put(world.app, { updated: Date.now() });
   await release('Second', ['https://*.example.org/*']);
   await closeOwn();
   await world.open(world.url('jobs.lever.co', '/vague')).catch(() => {});
   await sleep(1200);
   let app = await settings();
-  assert.equal(await name(app), 'Preflight', 'a run is waiting for the user');
-  await app.evaluate(tabId => chrome.runtime.sendMessage({ type: 'stop', tabId }), waiting.tab);
+  assert.equal(await name(app), 'Preflight', 'it is writing in another tab');
+  await put(app, { updated: Date.now() - 3_600_000 });   // that tab fell asleep long ago
   await closeOwn();
 
   // The next page with a form is a good moment
@@ -55,6 +60,19 @@ test('new code on the disk is loaded without the user, but never during a run', 
   app = await settings();
   assert.equal(await name(app), 'Second');
   assert.equal(await app.evaluate(() => chrome.permissions.contains({ origins: ['https://*.example.org/*'] })), true, 'a site that is new on the list needs no word from the user');
+
+  // The application that waits for the user is still there and goes on, with what the user has changed
+  const run = await app.waitFor(async key => { const run = (await chrome.storage.session.get(key))[key]; return run?.phase === 'needs_you' && run.items.some(({ label, status }) => label === 'Full name' && status === 'yours') ? run : null; }, 15_000, `run:${waiting.tab}`);
+  assert.equal(run.job.title, before.job.title);
+  assert.deepEqual(run.open, before.open);
+  assert.equal(await waiting.evaluate('document.getElementById("name").value'), 'Countess Lovelace');
+  await waiting.evaluate('document.getElementById("why").value = "Engines."');
+  await app.evaluate(tabId => chrome.runtime.sendMessage({ type: 'page', tabId, command: 'continue' }), waiting.tab);
+  await sleep(1200);
+  assert.equal(await phase(app, 99999), null, 'its tab is gone');
+  assert.deepEqual(await app.evaluate(() => chrome.storage.local.get()), {}, 'nothing of it stays on the disk');
+  await app.evaluate(tabId => chrome.runtime.sendMessage({ type: 'stop', tabId }), waiting.tab);
+  await waiting.evaluate('document.getElementById("name").value = ""');
 
   // A page from before the reload works as well, without loading it again
   await start(app, waiting.tab);
