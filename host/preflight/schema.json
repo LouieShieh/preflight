@@ -99,7 +99,7 @@
       { "key": "settings.autopilot", "label": "Go to the next page by itself?", "type": "yesno", "default": true },
       { "key": "settings.create_accounts", "label": "Create accounts when a site requires one?", "type": "yesno", "default": true },
       { "key": "settings.accept_terms", "label": "Tick a site's terms and privacy notice for you?", "type": "yesno", "default": false, "help": "On account pages and in applications. If No, Preflight stops so you can read and tick them. Signatures, statements that everything is true, background checks and arbitration are always left to you." },
-      { "key": "settings.school_start", "label": "Say when you started school even if the form does not require it?", "type": "yesno", "default": true, "help": "If No, the start date of your school stays blank wherever the form allows it. The graduation date is always filled in." },
+      { "key": "settings.school_start", "label": "Say when you started school even if the form does not require it?", "type": "yesno", "default": true, "help": "If No, the start date of your school stays blank wherever the form allows it, and letters and written answers don't bring up your class year. The graduation date is always filled in, and a question about your class year still gets its answer." },
       { "key": "settings.write_letters", "label": "Write a cover letter when the form has a place for one?", "type": "yesno", "default": true },
       { "key": "settings.model", "label": "Claude model", "type": "text", "default": "claude-opus-5-6" },
       { "key": "settings.effort", "label": "Effort (low, medium, high)", "type": "text", "default": "medium" },

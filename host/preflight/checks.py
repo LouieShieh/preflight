@@ -8,6 +8,9 @@ import re
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 PLACEHOLDER = re.compile(r"\[[A-Z][^\]]{0,40}\]|\{\{?\w+\}?\}|\bLorem ipsum\b|\bXXX+\b|\bTBD\b")
+CLASS_YEAR = re.compile(r"\b(?:first|second|third|fourth|1st|2nd|3rd|4th)[- ]year\b(?! (?:of|at|in|on|since)\b)|\b(?:freshman|freshmen|sophomores?)\b|"
+                        r"\bI(?:'|’)?\s?a?m (?:currently )?an? (?:rising )?(?:junior|senior)\b(?! \w+ (?:engineer|developer))|"
+                        r"\bfirst semester\b|\bfirst year (?:at|of|in) (?:college|university|school|UMD|the University)", re.I)
 LIMIT = re.compile(r"(?:(?:max(?:imum)?|up to|at most|no more than|under|within|limit(?:ed)?(?: of| to)?)\D{0,12})?"
                    r"(\d[\d,]*)(?:\s*[-–]\s*(\d[\d,]*))?\s*(words?|characters?|chars?)\b", re.I)
 
@@ -58,6 +61,13 @@ def limit_of(question, maxlength=None):
         elif amount >= 20:
             characters = min(characters or amount, amount)
     return words, characters
+
+
+def class_year(text, question=""):
+    """The words that give away the candidate's class year, unless the question is about it."""
+    found = CLASS_YEAR.search(text or "")
+    asked = re.search(r"\b(?:class|academic|school|college|current) (?:year|standing|level)\b|\bwhat year\b|\byear (?:in|of) (?:school|college|study)\b", question or "", re.I)
+    return found[0] if found and not asked else ""
 
 
 def problems(text, facts_used, facts, sources, question="", maxlength=None, options=()):

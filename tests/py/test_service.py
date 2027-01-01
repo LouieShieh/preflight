@@ -82,6 +82,14 @@ class ServiceTest(Base):
         revised = self.service.handle("letter.write", {"job": JOB, "instruction": "shorter", "replace": first["path"]})
         self.assertEqual(revised["path"], first["path"])
 
+    def test_the_class_year_is_kept_from_claude_on_request(self):
+        for key, value in {"school": "UMD", "year": "Freshman", "end": "2028-12"}.items():
+            self.service.handle("profile.set", {"path": f"education[0].{key}", "value": value})
+        self.assertIn("Freshman", self.service._summary())
+        self.service.handle("profile.set", {"path": "settings.school_start", "value": False})
+        self.assertNotIn("Freshman", self.service._summary())
+        self.assertIn("2028-12", self.service._summary())
+
     def test_applications(self):
         self.service.handle("profile.set", {"path": "settings.tracker_row", "value": "///; {company}"})
         item = self.service.handle("application.record", {"job": JOB, "state": "submitted"})

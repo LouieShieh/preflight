@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .checks import parse_facts, problems
+from .checks import class_year, parse_facts, problems
 
 TIMEOUT = 240
 JOB_TEXT = 14_000  # characters of a posting that are sent
@@ -160,10 +160,15 @@ def _tagged(name, text):
 class Assistant:
     """Builds the prompts, checks the replies, and gives Claude one chance to fix what the checks found."""
 
-    def __init__(self, claude, facts, style="", summary=""):
+    def __init__(self, claude, facts, style="", summary="", quiet_year=False):
         self.claude, self.facts, self.style, self.summary = claude, parse_facts(facts), style, summary
         if summary:
             self.facts["F0"] = summary
+        self.quiet_year = quiet_year
+
+    def _year(self, text, question=""):
+        found = self.quiet_year and class_year(text, question)
+        return [f"mentions the class year (“{found}”); leave it out, the graduation date is enough"] if found else []
 
     def _context(self, job):
         facts = "\n".join(f"{key}: {text}" for key, text in self.facts.items())
@@ -172,6 +177,9 @@ class Assistant:
         return "\n\n".join([_tagged("facts", facts), _tagged("job", f"{about}\n\n{job.get('text', '')[:JOB_TEXT]}")])
 
     def _system(self, base):
+        if self.quiet_year:
+            base += ("\n\nNever bring up the candidate's class year or when they started college, and don't hint at it. Say when they "
+                     "graduate if it matters. If a question asks for the class year, it is \"needs_user\".")
         return base + (f"\n\nThe candidate's own writing rules. They win over the ones above:\n{self.style}"
                        if self.style.strip() else "")
 
@@ -210,7 +218,8 @@ class Assistant:
                     result.update(status="needs_user", note=result["note"] or "Claude left this one empty")
                 result["problems"] = [problem for text in texts if text for problem in
                                       problems(text, result["facts"], self.facts, [job.get("text", "")],
-                                               f"{q['question']} {q.get('hint', '')}", q.get("max"), q.get("options") or ())]
+                                               f"{q['question']} {q.get('hint', '')}", q.get("max"), q.get("options") or ())
+                                      + ([] if q.get("options") else self._year(text, q["question"]))]
             results[q["id"]] = result
         return results
 
@@ -226,7 +235,7 @@ class Assistant:
             paragraphs = [p["text"].strip() for p in reply["paragraphs"] if p["text"].strip()]
             used = [fact for p in reply["paragraphs"] for fact in p["facts"]]
             about = [job.get("text", ""), job.get("title", ""), job.get("company", "")]
-            found = problems("\n".join(paragraphs), used, self.facts, about)
+            found = problems("\n".join(paragraphs), used, self.facts, about) + self._year("\n".join(paragraphs))
             letter = {"recipient": reply["recipient"].strip(), "greeting": reply["greeting"].strip(),
                       "paragraphs": paragraphs, "problems": found}
             if not found:

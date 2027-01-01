@@ -195,14 +195,15 @@ class Service:
         return self._claude or ClaudeCode(settings["model"], settings["effort"])
 
     def _assistant(self):
-        return Assistant(self._claude_code(), self._text("facts"), self._text("style"), self._summary())
+        return Assistant(self._claude_code(), self._text("facts"), self._text("style"), self._summary(),
+                         quiet_year=self.profile["settings"]["school_start"] is False)
 
     def _summary(self):
         """The profile in a few sentences, so basic questions work even before there is a facts file."""
         me, lines = self.profile, []
         for school in me["education"]:
             lines.append(f"Studies {school.get('major', '')} ({school.get('degree', '')}) at {school.get('school', '')}, "
-                         f"graduating {school.get('end', '')}" + (f", {school['year']}" if school.get("year") else "") + ".")
+                         f"graduating {school.get('end', '')}" + (f", {school['year']}" if school.get("year") and me["settings"]["school_start"] else "") + ".")
         for job in me["experience"]:
             lines.append(f"{job.get('title', '')} at {job.get('company', '')}, {job.get('start', '')} to "
                          f"{job.get('end') or 'now'}: {job.get('description', '')}")

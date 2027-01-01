@@ -45,6 +45,15 @@ class ChecksTest(unittest.TestCase):
         self.assertTrue(checks.problems("I admire [Company Name].", [], {}, []))
         self.assertIsNone(checks.PLACEHOLDER.search("I like arrays[0] and [sic]."))
 
+    def test_the_class_year(self):
+        for text in ("I'm a first-year student at UMD.", "As a freshman, I", "earlier than the sophomores you ask for", "I am a rising junior.",
+                     "I learned that in my first semester.", "In my first year at the University of Maryland"):
+            self.assertTrue(checks.class_year(text), text)
+        for text in ("I graduate in December 2028.", "I worked with a senior engineer.", "In the second year of the study, the sensors drifted.",
+                     "I'm a senior software engineer's biggest fan.", "It was my first hackathon."):
+            self.assertEqual(checks.class_year(text), "", text)
+        self.assertEqual(checks.class_year("I'm a freshman.", "What year of college are you in?"), "")
+
 
 class WriterTest(unittest.TestCase):
     def setUp(self):
@@ -115,6 +124,19 @@ class WriterTest(unittest.TestCase):
         with mock.patch("preflight.writer.find_claude", return_value=None), self.assertRaises(ClaudeError) as caught:
             ClaudeCode().ask("", "", {})
         self.assertEqual(caught.exception.code, "missing")
+
+    def test_the_class_year_stays_out_if_the_candidate_wants_that(self):
+        def letter(text):
+            return {"recipient": "Acme", "greeting": "Dear team,", "paragraphs": [{"text": text, "facts": ["F1"]}]}
+        replies = json.dumps([letter("I'm a first-year student who solders."), letter("I solder, and I graduate next year.")])
+        with mock.patch.dict(os.environ, {"FAKE_CLAUDE_REPLIES": replies}):
+            self.assertEqual(self.assistant.letter(JOB)["paragraphs"], ["I'm a first-year student who solders."])
+            self.log.unlink()
+            quiet = Assistant(ClaudeCode(path=FAKE), FACTS, quiet_year=True).letter(JOB)
+        self.assertEqual((quiet["paragraphs"], quiet["problems"]), (["I solder, and I graduate next year."], []))
+        first, second = self.calls()
+        self.assertIn("Never bring up the candidate's class year", first["argv"][first["argv"].index("--system-prompt") + 1])
+        self.assertIn("“first-year”", second["prompt"])
 
     def test_letter(self):
         letter = self.assistant.letter(JOB)
